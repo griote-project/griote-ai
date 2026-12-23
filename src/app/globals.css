@@ -1,0 +1,392 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Paper, ink and the terracotta of Griote. The accent is rare on purpose: it marks the brand,
+  the active intent and what comes from the Griote corpus, nothing else.
+  The shadcn names are kept so the generated primitives pick the palette up unchanged.
+*/
+:root {
+  --background: #fbfaf7;
+  --foreground: #15171c;
+  --surface: #f3f1ec;
+  --card: #ffffff;
+  --card-foreground: #15171c;
+  --popover: #ffffff;
+  --popover-foreground: #15171c;
+  --primary: #15171c;
+  --primary-foreground: #fbfaf7;
+  --secondary: #efece6;
+  --secondary-foreground: #15171c;
+  --muted: #efece6;
+  --muted-foreground: #5e6169;
+  --subtle-foreground: #6f7179;
+  --accent: #efece6;
+  --accent-foreground: #15171c;
+  --brand: #d9552b;
+  --brand-ink: #b4411c;
+  --brand-soft: #fcece5;
+  --destructive: #c42b2b;
+  --success: #1c7a4f;
+  --border: #e6e2da;
+  --border-strong: #d6d1c7;
+  --input: #d6d1c7;
+  --ring: #b4411c;
+  --radius: 0.625rem;
+  --shadow-composer: 0 1px 2px rgb(21 23 28 / 0.04), 0 8px 24px -12px rgb(21 23 28 / 0.12);
+  --shadow-popover: 0 12px 32px -12px rgb(21 23 28 / 0.22), 0 2px 6px rgb(21 23 28 / 0.06);
+
+  --sidebar: #f3f1ec;
+  --sidebar-foreground: #15171c;
+  --sidebar-primary: #15171c;
+  --sidebar-primary-foreground: #fbfaf7;
+  --sidebar-accent: #e8e4dc;
+  --sidebar-accent-foreground: #15171c;
+  --sidebar-border: #e6e2da;
+  --sidebar-ring: #b4411c;
+}
+
+.dark {
+  --background: #141518;
+  --foreground: #ecebe6;
+  --surface: #1a1b1f;
+  --card: #1e1f24;
+  --card-foreground: #ecebe6;
+  --popover: #222329;
+  --popover-foreground: #ecebe6;
+  --primary: #ecebe6;
+  --primary-foreground: #141518;
+  --secondary: #26272d;
+  --secondary-foreground: #ecebe6;
+  --muted: #26272d;
+  --muted-foreground: #9fa0a6;
+  --subtle-foreground: #85868d;
+  --accent: #26272d;
+  --accent-foreground: #ecebe6;
+  --brand: #e8683e;
+  --brand-ink: #ec7a52;
+  --brand-soft: #2a1e19;
+  --destructive: #e5625e;
+  --success: #4fb985;
+  --border: #2a2b31;
+  --border-strong: #383940;
+  --input: #383940;
+  --ring: #ec7a52;
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --shadow-popover: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
+
+  --sidebar: #1a1b1f;
+  --sidebar-foreground: #ecebe6;
+  --sidebar-primary: #ecebe6;
+  --sidebar-primary-foreground: #141518;
+  --sidebar-accent: #26272d;
+  --sidebar-accent-foreground: #ecebe6;
+  --sidebar-border: #2a2b31;
+  --sidebar-ring: #ec7a52;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+
+  --shadow-composer: var(--shadow-composer);
+  --shadow-popover: var(--shadow-popover);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --animate-message-in: message-in 0.32s var(--ease-out-quart) both;
+  --animate-caret: caret 1s steps(2, start) infinite;
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* The Griote mark breathing: each bar is offset by its index, so the wave runs through the G. */
+@keyframes mark-wave {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+
+.mark-wave rect {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: mark-wave 1.1s calc(var(--i) * 50ms) ease-in-out infinite;
+}
+
+/* With reduced motion the mark stays still; the label beside it still says what is happening. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Room for the notch, the home indicator and rounded corners when the app runs full screen. */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility pb-safe-3 {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    /* Pull-to-refresh and rubber-banding must not drag the whole app like a web page. */
+    overscroll-behavior: none;
+  }
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01", "cv11";
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--foreground);
+  }
+  .dark ::selection {
+    background: color-mix(in oklab, var(--brand) 40%, transparent);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /*
+    The reading column of an answer. Serif body for long scientific text, sans headings so the
+    structure can be scanned. Measured for about 70 characters a line.
+  */
+  .answer {
+    font-family: var(--font-serif);
+    font-size: 1.0625rem;
+    line-height: 1.72;
+    font-optical-sizing: auto;
+    color: var(--foreground);
+  }
+  .answer > * + * {
+    margin-top: 0.9em;
+  }
+  .answer h2,
+  .answer h3,
+  .answer h4 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  .answer h2 {
+    font-size: 1.125rem;
+    margin-top: 1.9em;
+  }
+  .answer h3 {
+    font-size: 1rem;
+    margin-top: 1.6em;
+  }
+  .answer h2 + *,
+  .answer h3 + * {
+    margin-top: 0.5em;
+  }
+  .answer > :first-child {
+    margin-top: 0;
+  }
+  .answer strong {
+    font-weight: 600;
+  }
+  .answer em {
+    font-style: italic;
+  }
+  .answer a:not([data-citation]) {
+    color: var(--brand-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .answer ul,
+  .answer ol {
+    padding-left: 1.35em;
+  }
+  .answer ul {
+    list-style: disc;
+  }
+  .answer ol {
+    list-style: decimal;
+  }
+  .answer li + li {
+    margin-top: 0.35em;
+  }
+  .answer li > ul,
+  .answer li > ol {
+    margin-top: 0.35em;
+  }
+  .answer li::marker {
+    color: var(--subtle-foreground);
+  }
+  .answer ol > li::marker {
+    font-family: var(--font-sans);
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+  }
+  .answer blockquote {
+    border-left: 2px solid var(--brand);
+    padding: 0.15em 0 0.15em 1.1em;
+    color: var(--foreground);
+    font-style: italic;
+  }
+  .answer blockquote p + p {
+    margin-top: 0.5em;
+  }
+  .answer hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.8em 0;
+  }
+  .answer code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    background: var(--muted);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+  }
+  .answer .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+  }
+  .answer table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .answer th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    background: var(--surface);
+    white-space: nowrap;
+  }
+  .answer th,
+  .answer td {
+    padding: 0.6rem 0.85rem;
+    vertical-align: top;
+  }
+  .answer tr + tr td,
+  .answer thead + tbody tr:first-child td {
+    border-top: 1px solid var(--border);
+  }
+}

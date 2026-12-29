@@ -14,8 +14,9 @@ l'inventer. Il n'est pas encore relié à Griote Platform.
 | API v1, authentification JWT, conversations, réponse en flux SSE | Ingestion et recherche dans le corpus (`knowledge`, évolution 1) |
 | Pipeline d'orchestration complet (garde, intention, contexte, prompt, LLM, validation, réécriture) | Connecteur réel vers l'API de Griote Platform (le contrat est posé) |
 | Passerelle LLM compatible OpenAI (n'importe quel `/chat/completions`) | Classifieur d'intention et validateur appuyés sur un modèle |
-| Trace de chaque réponse (`ops.ai_trace`), métriques Prometheus | Langfuse, Valkey, stockage S3 |
-| Règles d'architecture vérifiées par les tests (ArchUnit, Spring Modulith) | Déploiement |
+| Trace de chaque réponse (`ops.ai_trace`), indicateurs IA sur Prometheus | Langfuse, Valkey, stockage S3 |
+| Quota de questions par utilisateur, conservation configurable des conversations | Déploiement |
+| Règles d'architecture et jeu adversarial vérifiés à chaque build, en CI | |
 
 ## Démarrer
 
@@ -61,8 +62,16 @@ Toutes les variables sont dans [.env.example](.env.example).
 
 | Commande | Ce qui tourne |
 | --- | --- |
-| `./mvnw test` | Tests unitaires, tranches web, règles d'architecture (sans Docker) |
+| `./mvnw test` | Tests unitaires, tranches web, règles d'architecture, jeu adversarial (sans Docker) |
 | `./mvnw verify` | En plus : `*IT` de bout en bout sur un vrai PostgreSQL (Testcontainers, Docker requis) |
+
+La CI ([.github/workflows/backend.yml](../.github/workflows/backend.yml)) lance `verify` à chaque
+changement de `backend/`.
+
+Le jeu adversarial, [security/adversarial-inputs.csv](src/test/resources/security/adversarial-inputs.csv),
+contient deux sortes de lignes : les attaques que la garde d'entrée doit arrêter, et les questions
+légitimes qu'elle doit laisser passer, souvent celles qui nomment l'attaque qu'elles étudient. Toute
+modification de la garde ajoute des lignes des deux côtés.
 
 ## API v1
 
@@ -79,6 +88,9 @@ RFC 9457 (`application/problem+json`) avec un `detail` en français.
 
 Une conversation d'un autre utilisateur répond `404`, pas `403` : son existence ne fuit pas.
 L'en-tête optionnel `X-Correlation-Id` est repris dans la trace et les journaux.
+
+Au-delà du quota (100 questions par 24 heures glissantes par défaut), `POST …/messages` répond
+`429` avec l'en-tête `Retry-After`, avant d'ouvrir le flux.
 
 ### Événements du flux
 
@@ -132,6 +144,29 @@ question ─► garde d'entrée ─► intention ─► fenêtre de contexte ─
 Chaque étape est mesurée (`griote.ai.pipeline.step`) et la trace complète (intention, modèle,
 profil de prompt, sources, tentatives, violations, jetons, latence) est écrite dans
 `ops.ai_trace`, sans le texte de la question.
+
+## Exploitation
+
+| Réglage | Variable | Défaut |
+| --- | --- | --- |
+| Questions par utilisateur et par fenêtre (0 : sans limite) | `GRIOTE_QUOTA_MAX_QUESTIONS` | `100` |
+| Fenêtre glissante du quota | `GRIOTE_QUOTA_WINDOW` | `24h` |
+| Jours de conservation d'une conversation inactive (0 : tout garder) | `GRIOTE_CONVERSATION_RETENTION_DAYS` | `0` |
+| Heure de la purge quotidienne (cron, UTC) | `GRIOTE_CONVERSATION_PURGE_CRON` | `0 30 3 * * *` |
+
+Les indicateurs IA du dossier (section 12) sont sur `/actuator/prometheus` :
+
+| Indicateur | Série |
+| --- | --- |
+| Temps au premier token, p95 par modèle | `griote_ai_answer_first_token_seconds` (histogramme, étiquette `model`) |
+| Taux de réponses sans sources | `griote_ai_answers_total` par `retrieval` : `UNAVAILABLE` et `NO_MATCH` sur tout sauf `SKIPPED` |
+| Taux de rejet à la validation | `griote_ai_validation_violations_total` par `code`, sur `griote_ai_answers_total` |
+| Coût | `griote_ai_tokens_total` par `direction` (`in`, `out`) et `model` |
+| Durée de chaque étape | `griote_ai_pipeline_step_seconds` par `step` |
+
+« Part de citations vérifiées » et « retard de la file d'ingestion » arriveront avec le corpus.
+
+## Règles
 
 Les règles qui tiennent cette structure sont des tests :
 [ArchitectureTest](src/test/java/com/grioteproject/ai/ArchitectureTest.java) et

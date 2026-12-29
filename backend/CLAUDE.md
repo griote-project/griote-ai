@@ -48,6 +48,8 @@ Read `README.md` for the API and stream events, `docs/decisions.md` before chang
 - Models and APIs: free and capable first (`docs/decisions.md`, D-23). Default to an open-weight
   model under Apache 2.0 or MIT, self-hosted (Ollama in dev, vLLM in prod). A paid API, or a
   free hosted tier that may reuse inputs, is never a default and never receives corpus content
+- A change to `InputGuard` adds lines to `security/adversarial-inputs.csv` on both sides: the
+  attack it now stops and the legitimate question that looks like it (decision D-26)
 - Never pretend a model or corpus is connected. User-facing text is French and says what is not
   available
 - Schema changes are new Flyway files `V{n}__{what}.sql`; never edit a shipped migration

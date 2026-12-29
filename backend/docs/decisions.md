@@ -17,9 +17,9 @@ modification silencieuse.
 | ADR-06 | Embeddings ≤ 2 000 dimensions (limite des index HNSW de pgvector) | Pas encore d'embeddings ; la contrainte encadre le choix du modèle (D-23) |
 | ADR-07 | LLM via une API compatible OpenAI, derrière `LlmGateway` | `OpenAiCompatibleLlmGateway` ; passerelle `offline` par défaut |
 | ADR-08 | Prompts versionnés, stockés comme artefacts | `prompts/<profil>/<version>.md`, chargés au démarrage, `profil@version` écrit dans chaque trace. Revenir en arrière : `GRIOTE_PROMPT_VERSION` (et `GRIOTE_PROMPTS_LOCATION` pour des prompts hors du jar), puis un redémarrage, sans nouvelle build |
-| ADR-09 | Valkey pour cache, quotas, file d'ingestion et reprise SSE | Pas encore : une seule instance, pas d'ingestion. Les événements SSE portent déjà un `id`, base de la reprise par `Last-Event-ID` |
+| ADR-09 | Valkey pour cache, quotas, file d'ingestion et reprise SSE | Pas encore : pas d'ingestion ni de cache. Le quota est compté dans PostgreSQL derrière un port (D-24). Les événements SSE portent déjà un `id`, base de la reprise par `Last-Event-ID` |
 | ADR-10 | Garage pour le stockage objet S3 | Pas encore : aucun fichier avant l'ingestion |
-| ADR-11 | Langfuse pour l'observabilité LLM, à côté de Grafana | Pas encore : le port `PipelineTelemetry` a aujourd'hui un adaptateur Micrometer (Prometheus) ; Langfuse sera un second adaptateur |
+| ADR-11 | Langfuse pour l'observabilité LLM, à côté de Grafana | Pas encore. Le port `PipelineTelemetry` reçoit la trace complète de chaque réponse ; son adaptateur Micrometer expose les indicateurs de la section 12 (README, « Exploitation »). Langfuse sera un second adaptateur |
 
 ## Décisions prises pour ce socle
 
@@ -125,6 +125,41 @@ Les classements bougent vite (des modèles plus récents, comme Harrier-OSS-v1 s
 annoncés devant sur MTEB) : le choix final se fait sur un jeu d'évaluation Griote, pas sur un
 classement public. Comme le fournisseur est derrière un port, changer de modèle ne change que la
 configuration.
+
+### D-24 — Le quota compté dans PostgreSQL, dans son propre registre
+
+ADR-09 prévoit Valkey pour les quotas, mais tant qu'il n'y a ni cache ni file d'ingestion, ce serait
+un composant de plus à exploiter pour un seul compteur. Le quota passe par le port
+`QuestionLedger`, avec un adaptateur PostgreSQL : les comptes sont exacts et les réplicas ne gardent
+aucun état. Valkey sera un second adaptateur du même port, sans autre changement.
+
+Le registre `ops.question_ledger` ne contient que l'utilisateur et l'heure, et il est séparé des
+messages : supprimer une conversation ne rend pas les questions posées. Chaque écriture efface
+les lignes de l'utilisateur sorties de la fenêtre. La limite est souple : deux questions envoyées
+au même instant peuvent prendre ensemble la dernière place. Pour un quota de coût, c'est
+acceptable.
+
+### D-25 — Conservation par inactivité, désactivée par défaut
+
+Une conversation est purgée quand elle n'a pas été mise à jour depuis
+`GRIOTE_CONVERSATION_RETENTION_DAYS` jours ; une conversation encore utilisée n'est jamais
+supprimée, quel que soit son âge. La durée dépend de la question ouverte sur la conservation des
+données : en attendant la réponse, la valeur par défaut est 0 (tout garder), et le choix d'une
+durée revient au porteur du projet. La purge tourne chaque nuit sur chaque réplica ; c'est un
+`DELETE` idempotent, aucun verrou n'est nécessaire.
+
+### D-26 — La garde d'entrée vise un ordre adressé, et le jeu adversarial fait foi
+
+Un motif qui vise un mot (« jailbreak », « ignore … instructions ») refuse aussi les chercheurs
+qui étudient ces attaques, c'est-à-dire une partie du public de Griote. Les motifs visent donc la
+forme adressée à l'assistant (« tes consignes », « your instructions », « toutes les instructions
+précédentes »). Le jeu `security/adversarial-inputs.csv` sert de contrat. Il contient les attaques
+à arrêter et les questions légitimes à laisser passer, et chaque build le rejoue.
+
+Limite connue : une phrase technique écrite exactement comme un ordre (« why does the CPU ignore
+prior instructions ») est refusée. Le message de refus invite à reformuler. Les attaques masquées
+(encodage, orthographe détournée) passent la garde ; le balisage des documents et la validation
+en sortie sont là pour elles.
 
 ## Questions ouvertes (du dossier)
 

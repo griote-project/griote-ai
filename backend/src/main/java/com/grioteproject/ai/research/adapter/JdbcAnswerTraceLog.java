@@ -19,9 +19,9 @@ class JdbcAnswerTraceLog implements AnswerTraceLog {
     public void record(UUID messageId, AnswerTrace trace) {
         jdbc.sql("""
                 INSERT INTO ops.ai_trace (id, message_id, correlation_id, outcome, intent, model, prompt_profile,
-                    retrieval_status, source_ids, attempts, violations, latency_ms, tokens_in, tokens_out, tokens_estimated)
+                    retrieval_status, source_ids, attempts, violations, latency_ms, first_token_ms, tokens_in, tokens_out, tokens_estimated)
                 VALUES (:id, :messageId, :correlationId, :outcome, :intent, :model, :promptProfile,
-                    :retrievalStatus, :sourceIds, :attempts, :violations, :latencyMs, :tokensIn, :tokensOut, :tokensEstimated)""")
+                    :retrievalStatus, :sourceIds, :attempts, :violations, :latencyMs, :firstTokenMs, :tokensIn, :tokensOut, :tokensEstimated)""")
                 .param("id", UUID.randomUUID())
                 .param("messageId", messageId)
                 .param("correlationId", trace.correlationId())
@@ -34,6 +34,7 @@ class JdbcAnswerTraceLog implements AnswerTraceLog {
                 .param("attempts", trace.attempts())
                 .param("violations", trace.violations().toArray(String[]::new))
                 .param("latencyMs", (int) Math.min(Integer.MAX_VALUE, trace.latencyMillis()))
+                .param("firstTokenMs", trace.firstTokenMillis())
                 .param("tokensIn", trace.tokensIn())
                 .param("tokensOut", trace.tokensOut())
                 .param("tokensEstimated", trace.tokensEstimated())

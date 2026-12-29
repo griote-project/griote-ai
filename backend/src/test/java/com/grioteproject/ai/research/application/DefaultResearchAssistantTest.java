@@ -42,7 +42,7 @@ class DefaultResearchAssistantTest {
     }
 
     private static AnswerTrace trace(Outcome outcome) {
-        return new AnswerTrace("corr", outcome, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 5, 1, 1, false);
+        return new AnswerTrace("corr", outcome, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 5, 1L, 1, 1, false);
     }
 
     @Test

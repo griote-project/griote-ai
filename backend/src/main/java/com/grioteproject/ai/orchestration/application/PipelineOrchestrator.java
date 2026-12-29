@@ -133,7 +133,7 @@ public class PipelineOrchestrator implements AiOrchestrator {
         while (true) {
             run.attempts++;
             LlmRequest current = request;
-            StreamingListener listener = new StreamingListener(run.sink);
+            StreamingListener listener = new StreamingListener(run);
             LlmCompletion completion = run.step("generation", () -> llm.generate(current, listener));
             run.account(completion);
             if (completion.finishReason() == FinishReason.CANCELLED || run.sink.cancelled()) {
@@ -191,17 +191,26 @@ public class PipelineOrchestrator implements AiOrchestrator {
                 .toList();
     }
 
-    /** Forwards tokens to the user and stops generation when they leave. */
-    private record StreamingListener(AnswerSink sink) implements LlmTokenListener {
+    /** Forwards tokens to the user, notes when the first one came, stops generation when they leave. */
+    private final class StreamingListener implements LlmTokenListener {
+
+        private final Run run;
+
+        StreamingListener(Run run) {
+            this.run = run;
+        }
 
         @Override
         public void onToken(String text) {
-            sink.emit(new AnswerEvent.TextDelta(text));
+            if (run.firstTokenAt == null) {
+                run.firstTokenAt = clock.instant();
+            }
+            run.sink.emit(new AnswerEvent.TextDelta(text));
         }
 
         @Override
         public boolean cancelled() {
-            return sink.cancelled();
+            return run.sink.cancelled();
         }
     }
 
@@ -211,6 +220,8 @@ public class PipelineOrchestrator implements AiOrchestrator {
         final ResearchTask task;
         final AnswerSink sink;
         final Instant startedAt;
+        // Of the first attempt: what the user waits for, even when that attempt is later rewritten.
+        Instant firstTokenAt;
         String intent;
         String model;
         String promptProfile = "none";
@@ -246,9 +257,10 @@ public class PipelineOrchestrator implements AiOrchestrator {
 
         AnswerResult finish(Outcome outcome, String text, List<SourceRef> sources) {
             Duration total = Duration.between(startedAt, clock.instant());
-            telemetry.answerCompleted(outcome, total, attempts);
+            Long firstToken = firstTokenAt == null ? null : Duration.between(startedAt, firstTokenAt).toMillis();
             AnswerTrace trace = new AnswerTrace(task.correlationId(), outcome, intent, model, promptProfile, retrievalStatus,
-                    sourceIds, attempts, violations, total.toMillis(), tokensIn, tokensOut, tokensEstimated);
+                    sourceIds, attempts, violations, total.toMillis(), firstToken, tokensIn, tokensOut, tokensEstimated);
+            telemetry.answerCompleted(trace);
             return new AnswerResult(outcome, text, sources, trace);
         }
     }

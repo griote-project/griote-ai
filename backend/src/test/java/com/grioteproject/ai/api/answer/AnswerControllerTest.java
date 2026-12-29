@@ -78,7 +78,7 @@ class AnswerControllerTest {
     }
 
     private static AnswerTrace trace() {
-        return new AnswerTrace("corr", Outcome.ANSWERED, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 1, 1, 1, false);
+        return new AnswerTrace("corr", Outcome.ANSWERED, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 1, 1L, 1, 1, false);
     }
 
     private String stream(String json) throws Exception {

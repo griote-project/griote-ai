@@ -76,7 +76,8 @@ class ResearchFlowIT extends PostgresIT {
                 .andExpect(jsonPath("$.messages[1].role").value("assistant"));
 
         Map<String, Object> trace = jdbc.sql("""
-                SELECT t.outcome, t.intent, t.model, t.prompt_profile, t.retrieval_status, t.attempts, t.correlation_id
+                SELECT t.outcome, t.intent, t.model, t.prompt_profile, t.retrieval_status, t.attempts, t.correlation_id,
+                    t.first_token_ms
                 FROM ops.ai_trace t JOIN ops.message m ON m.id = t.message_id
                 WHERE m.conversation_id = :conversationId""")
                 .param("conversationId", conversationId)
@@ -87,6 +88,7 @@ class ResearchFlowIT extends PostgresIT {
                 .containsEntry("prompt_profile", "research-assistant@v1")
                 .containsEntry("retrieval_status", "UNAVAILABLE")
                 .containsEntry("correlation_id", "it-" + conversationId);
+        assertThat(trace.get("first_token_ms")).isNotNull();
     }
 
     @Test

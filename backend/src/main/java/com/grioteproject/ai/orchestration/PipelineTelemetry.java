@@ -2,7 +2,11 @@ package com.grioteproject.ai.orchestration;
 
 import java.time.Duration;
 
-/** Metrics of the pipeline, per step (dossier, section 12). Implemented outside: orchestration imports no SDK. */
+/**
+ * Metrics of the pipeline (dossier, section 12). Implemented outside: orchestration imports no
+ * SDK. The answer's trace carries everything the AI indicators are computed from: time to first
+ * token, answers without sources, validation rejections, tokens.
+ */
 public interface PipelineTelemetry {
 
     PipelineTelemetry NONE = new PipelineTelemetry() {
@@ -11,11 +15,12 @@ public interface PipelineTelemetry {
         }
 
         @Override
-        public void answerCompleted(Outcome outcome, Duration duration, int attempts) {
+        public void answerCompleted(AnswerTrace trace) {
         }
     };
 
     void stepCompleted(String step, Duration duration);
 
-    void answerCompleted(Outcome outcome, Duration duration, int attempts);
+    /** Once per answer, whatever its outcome. */
+    void answerCompleted(AnswerTrace trace);
 }

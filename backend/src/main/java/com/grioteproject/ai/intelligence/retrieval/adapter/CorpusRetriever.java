@@ -9,9 +9,9 @@ import com.grioteproject.ai.knowledge.KnowledgeSearch;
 import com.grioteproject.ai.knowledge.KnowledgeUnavailableException;
 import com.grioteproject.ai.knowledge.SearchHit;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads the corpus through the knowledge module's search, then keeps only the works the user may
@@ -35,10 +35,11 @@ public class CorpusRetriever implements KnowledgeRetriever {
     public RetrievalResult retrieve(RetrievalQuery query) {
         try {
             List<SearchHit> hits = search.search(query.text(), query.limit() * OVERFETCH).hits();
-            Map<String, Boolean> access = new HashMap<>();
+            // One access check for every work of the hits, not one per hit.
+            Set<String> allowed = sources.accessible(query.subject(), new LinkedHashSet<>(hits.stream().map(SearchHit::sourceRef).toList()));
             List<Passage> passages = new ArrayList<>();
             for (SearchHit hit : hits) {
-                if (access.computeIfAbsent(hit.sourceRef(), work -> sources.isAccessible(query.subject(), work))) {
+                if (allowed.contains(hit.sourceRef())) {
                     passages.add(new Passage(hit.sourceRef(), hit.title(), hit.excerpt(), hit.locator(), hit.url(), hit.score()));
                 }
                 if (passages.size() == query.limit()) {

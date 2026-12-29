@@ -11,6 +11,7 @@ import { GRIOTE_AI, GRIOTE_PROJECT } from "@/config/site"
 import { HistoryList, HistoryListFallback } from "@/features/history/history-list"
 
 import { ThemeMenu } from "./theme-menu"
+import { AccountPanel } from "@/features/account/account-panel"
 
 interface SidebarProps {
   onCollapse: () => void
@@ -59,6 +60,7 @@ export function Sidebar({ onCollapse, onNavigate, inDrawer = false }: SidebarPro
       </div>
 
       <div className="border-t border-sidebar-border p-3">
+        <AccountPanel />
         <p className="mb-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
           <span className="relative flex size-2" aria-hidden>
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand/50 motion-reduce:hidden" />

@@ -1,32 +1,29 @@
-import { createHmac } from "node:crypto"
+import { cookies } from "next/headers"
+
+import { developmentToken, SESSION_COOKIE, claims } from "@/server/session"
 
 /**
- * Development relay to the Griote AI backend. It signs, on the server, a short-lived token for one
- * fixed development user, so the browser never holds the secret. There is no login yet (the
- * identity provider is an open question of the architecture dossier): it refuses to run in
- * production, where every visitor would share that user.
+ * The backend-for-frontend of Griote AI: the browser calls /api/griote/..., this server adds the
+ * user's token from the session cookie and forwards to the backend's /api/..., streaming the
+ * answer through as it comes. The token never reaches page scripts. Outside production, without
+ * a session, a development token stands in (server/session.ts).
  */
 const API_URL = process.env.GRIOTE_API_URL
-const SECRET = process.env.GRIOTE_DEV_JWT_SECRET
-const SUBJECT = process.env.GRIOTE_DEV_SUBJECT ?? "dev-browser"
 const SEGMENT = /^[A-Za-z0-9_-]+$/
-const PASSED_HEADERS = ["content-type", "retry-after", "cache-control"]
+const PASSED_RESPONSE_HEADERS = ["content-type", "retry-after", "cache-control", "x-griote-stream"]
+const PASSED_REQUEST_HEADERS = ["last-event-id", "x-correlation-id"]
 
 type Context = { params: Promise<{ path: string[] }> }
 
-function devToken(): string {
-  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url")
-  const now = Math.floor(Date.now() / 1000)
-  const unsigned = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: SUBJECT, iat: now, exp: now + 300 })}`
-  return `${unsigned}.${createHmac("sha256", SECRET ?? "").update(unsigned).digest("base64url")}`
-}
-
 async function relay(request: Request, context: Context): Promise<Response> {
-  if (process.env.NODE_ENV === "production") {
-    return Response.json({ detail: "Ce relais de développement est désactivé en production." }, { status: 404 })
+  if (!API_URL) {
+    return Response.json({ detail: "Le backend de Griote AI n'est pas configuré (GRIOTE_API_URL)." }, { status: 503 })
   }
-  if (!API_URL || !SECRET) {
-    return Response.json({ detail: "Le backend de Griote AI n'est pas configuré (GRIOTE_API_URL, GRIOTE_DEV_JWT_SECRET)." }, { status: 503 })
+  const jar = await cookies()
+  const session = jar.get(SESSION_COOKIE)?.value
+  const token = claims(session) ? session : developmentToken()
+  if (!token) {
+    return Response.json({ detail: "Connectez-vous avec votre compte Griote Project pour poser une question." }, { status: 401 })
   }
   const { path } = await context.params
   if (!path.every((segment) => SEGMENT.test(segment))) {
@@ -34,24 +31,32 @@ async function relay(request: Request, context: Context): Promise<Response> {
   }
   const target = new URL(`/api/${path.join("/")}${new URL(request.url).search}`, API_URL)
   const hasBody = request.method !== "GET" && request.method !== "DELETE"
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: request.headers.get("accept") ?? "application/json",
+  }
+  for (const name of PASSED_REQUEST_HEADERS) {
+    const value = request.headers.get(name)
+    if (value) headers[name] = value
+  }
+  if (hasBody) headers["Content-Type"] = request.headers.get("content-type") ?? "application/json"
+
   const upstream = await fetch(target, {
     method: request.method,
-    headers: {
-      Authorization: `Bearer ${devToken()}`,
-      Accept: request.headers.get("accept") ?? "application/json",
-      ...(hasBody ? { "Content-Type": request.headers.get("content-type") ?? "application/json" } : {}),
-    },
+    headers,
     body: hasBody ? await request.text() : undefined,
     signal: request.signal,
     cache: "no-store",
-  })
-  const headers = new Headers()
-  for (const name of PASSED_HEADERS) {
-    const value = upstream.headers.get(name)
-    if (value) headers.set(name, value)
+  }).catch(() => null)
+  if (!upstream) {
+    return Response.json({ detail: "Le service Griote AI ne répond pas. Réessayez dans un instant." }, { status: 502 })
   }
-  // Streamed through as it comes: the answer is read while it is written.
-  return new Response(upstream.body, { status: upstream.status, headers })
+  const passed = new Headers({ "X-Accel-Buffering": "no" })
+  for (const name of PASSED_RESPONSE_HEADERS) {
+    const value = upstream.headers.get(name)
+    if (value) passed.set(name, value)
+  }
+  return new Response(upstream.body, { status: upstream.status, headers: passed })
 }
 
 export const GET = relay

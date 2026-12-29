@@ -12,18 +12,18 @@ modification silencieuse.
 | ADR-01 | Backend IA autonome, intégré par API | Service séparé (`backend/`), sans accès à la base de Griote Platform ; le contrat attendu est `integration.ScientificSourceConnector` |
 | ADR-02 | Monolithe modulaire Spring Boot | Un seul déployable ; frontières vérifiées par `ModularityTest` (Spring Modulith) et `ArchitectureTest` (ArchUnit) |
 | ADR-03 | Hexagonal dans les modules à dépendances externes, pas partout | Ports et adaptateurs dans `identity`, `conversation`, `research` et `intelligence`. `api`, `integration` et `infrastructure` n'en ont pas. `orchestration` ne dépend que des ports (règle `orchestrationOrchestratesWithoutImplementing`) |
-| ADR-04 | PostgreSQL + pgvector, recherche hybride vecteurs + plein texte | PostgreSQL 17 et Flyway, schéma `ops`. pgvector, le schéma `kb` et la fusion des classements (RRF) arrivent avec l'évolution 1 ; la règle `contextIsNotKnowledge` garde déjà les deux séparés |
-| ADR-05 | Streaming SSE | `POST …/messages` en `text/event-stream`, sept événements, une fin unique (README) |
-| ADR-06 | Embeddings ≤ 2 000 dimensions (limite des index HNSW de pgvector) | Pas encore d'embeddings ; la contrainte encadre le choix du modèle (D-23) |
-| ADR-07 | LLM via une API compatible OpenAI, derrière `LlmGateway` | `OpenAiCompatibleLlmGateway` ; passerelle `offline` par défaut |
+| ADR-04 | PostgreSQL + pgvector, recherche hybride vecteurs + plein texte | Schémas `ops` et `kb` (Flyway). Index HNSW cosinus avec parcours itératif (pgvector 0.8) et `ef_search` relevé, plein texte français en GIN, fusion RRF (k = 60) dans `HybridSearch` ; `contextIsNotKnowledge` garde les deux schémas séparés |
+| ADR-05 | Streaming SSE | `POST …/messages` en `text/event-stream`, une fin unique ; en-tête `X-Griote-Stream` pour reprendre (`GET /api/v1/streams/{id}` avec `Last-Event-ID`) ou arrêter (`DELETE`) sur n'importe quelle réplique (D-31) |
+| ADR-06 | Embeddings ≤ 2 000 dimensions (limite des index HNSW de pgvector) | `vector(1024)` : Qwen3-Embedding-0.6B ou BGE-M3 (D-23) ; `SpringAiEmbeddingModel` refuse un vecteur d'une autre taille |
+| ADR-07 | LLM via une API compatible OpenAI, derrière `LlmGateway` | `SpringAiLlmGateway` sur le `ChatModel` de Spring AI (D-27) ; passerelle `offline` par défaut |
 | ADR-08 | Prompts versionnés, stockés comme artefacts | `prompts/<profil>/<version>.md`, chargés au démarrage, `profil@version` écrit dans chaque trace. Revenir en arrière : `GRIOTE_PROMPT_VERSION` (et `GRIOTE_PROMPTS_LOCATION` pour des prompts hors du jar), puis un redémarrage, sans nouvelle build |
-| ADR-09 | Valkey pour cache, quotas, file d'ingestion et reprise SSE | Pas encore : pas d'ingestion ni de cache. Le quota est compté dans PostgreSQL derrière un port (D-24). Les événements SSE portent déjà un `id`, base de la reprise par `Last-Event-ID` |
-| ADR-10 | Garage pour le stockage objet S3 | Pas encore : aucun fichier avant l'ingestion |
-| ADR-11 | Langfuse pour l'observabilité LLM, à côté de Grafana | Pas encore. Le port `PipelineTelemetry` reçoit la trace complète de chaque réponse ; son adaptateur Micrometer expose les indicateurs de la section 12 (README, « Exploitation »). Langfuse sera un second adaptateur |
+| ADR-09 | Valkey pour cache, quotas, file d'ingestion et reprise SSE | Les cinq usages de la section 9 du dossier, derrière `griote.valkey.enabled` (D-29) : quota, droits d'accès, vecteurs de requête, file d'ingestion (Streams, groupe de consommateurs), reprise SSE. Sans Valkey, quota en PostgreSQL et file en mémoire |
+| ADR-10 | Garage pour le stockage objet S3 | `S3DocumentArchive` garde l'original de chaque travail sous `works/<source>/<ref>/<sha-256>` ; Garage en dev (`scripts/garage-init.sh`) et en production |
+| ADR-11 | Langfuse pour l'observabilité LLM, à côté de Grafana | Traces OpenTelemetry (OTLP) : étapes du pipeline, JDBC, Valkey et spans `gen_ai` de Spring AI avec l'usage de jetons. Langfuse les reçoit sur son point OTLP, sans adaptateur propre ; Grafana LGTM en dev (D-32) |
 
 ## Décisions prises pour ce socle
 
-### D-12 — Le client HTTP du JDK plutôt qu'un SDK de fournisseur
+### D-12 — Le client HTTP du JDK plutôt qu'un SDK de fournisseur (remplacée par D-27)
 
 L'API `/chat/completions` est un format de fait servi par OpenAI, Mistral, vLLM, Ollama et
 d'autres. Un client de moins de 200 lignes sur `java.net.http.HttpClient` couvre le flux SSE, l'arrêt sur
@@ -160,6 +160,99 @@ Limite connue : une phrase technique écrite exactement comme un ordre (« why d
 prior instructions ») est refusée. Le message de refus invite à reformuler. Les attaques masquées
 (encodage, orthographe détournée) passent la garde ; le balisage des documents et la validation
 en sortie sont là pour elles.
+
+### D-27 — Spring AI derrière les ports, à la place des clients écrits à la main
+
+Remplace D-12. Le modèle (`ChatModel`, `EmbeddingModel`) et le lecteur PDF viennent de Spring AI
+2.1 : flux Reactor avec contre-pression, nouvelle tentative avant le premier octet, observations
+Micrometer `gen_ai` (jetons, latence) exportées comme le reste, et un écosystème (MCP, lecteurs de
+documents) qu'on n'a pas à réécrire. Le risque de D-12, une abstraction qui déborde sur le cœur,
+est tenu par les ports du dossier : Spring AI ne vit que dans des adaptateurs
+(`SpringAiLlmGateway`, `SpringAiEmbeddingModel`, `PdfTextExtractor`, `CorpusTools`), et
+`orchestration` reste sans framework (`ArchitectureTest`). Les beans de modèle sont construits
+dans la `config` de chaque module, pas par l'auto-configuration de Spring AI, pour garder le
+choix du fournisseur par propriété. La recherche reste la nôtre : `PgVectorStore` ne fait pas de
+recherche hybride ni de fusion RRF.
+
+### D-28 — PDF : une partie par page, l'intitulé du sommaire pour situer
+
+Les mémoires sont des PDF. `PdfTextExtractor` lit chaque page avec le lecteur de pages de Spring
+AI (PDFBox), puis rattache chaque page à l'entrée du sommaire (signets) qui la couvre : une
+citation dit « 2.1 Méthode, p. 12-13 ». Le PDF est analysé une fois pour les deux. Le texte de
+mise en page est recollé (lignes, mots coupés, espaces). Un PDF sans couche texte, un scan, est
+refusé et noté dans le journal : pas d'OCR pour l'instant. Taille maximale 50 Mo par fichier.
+
+### D-29 — Valkey optionnel, pour l'état partagé des répliques
+
+Avec `griote.valkey.enabled`, chaque usage de la section 9 du dossier passe par Valkey :
+
+| Usage | Structure | Durée |
+| --- | --- | --- |
+| Quota | un ensemble trié par utilisateur, la fenêtre glisse exactement | la fenêtre |
+| Droits d'accès | `griote:acl:<sujet>:<travail>:<génération>` ; le webhook incrémente la génération du travail, ce qui périme d'un coup toutes les décisions sur lui | 60 s |
+| Vecteurs de requête | clé = empreinte du modèle et du texte | 7 jours |
+| File d'ingestion | un stream, un groupe de consommateurs ; un changement appliqué est acquitté et supprimé, la longueur du stream est le retard ; un changement abandonné est repris après 10 min | jusqu'à l'acquittement |
+| Reprise SSE | un stream par réponse | 10 min |
+
+Une panne de Valkey coûte un cache ou une reprise, jamais une réponse. Le quota du dossier est un
+compteur `INCR` à fenêtre fixe ; on garde la fenêtre glissante de D-24, qui empêche de poser deux
+fois le quota de part et d'autre d'une limite.
+
+### D-30 — Le contrat de Griote Platform est écrit ici, à faire valider
+
+`GriotePlatformConnector` suit les quatre opérations et les trois webhooks du dossier, avec les
+formes JSON de `docs/platform-api.md`. Le contrôle d'accès est groupé (une requête pour tous les
+travaux d'une réponse) et mis en cache. Les webhooks sont signés HMAC-SHA256 sur
+`horodatage.corps`, avec 5 min de tolérance contre le rejeu. Un `work.access_changed` périme le
+cache avant même d'entrer dans la file. Tant que la plateforme n'expose pas cette API, le
+connecteur `local` lit un dossier de travaux Markdown ou PDF.
+
+### D-31 — Une déconnexion n'arrête plus la réponse quand elle peut être reprise
+
+Sans Valkey, un client qui part arrête la génération : personne ne lirait la suite. Avec Valkey,
+seule une demande d'arrêt explicite (`DELETE /api/v1/streams/{id}`, vérifiée au plus une fois par
+seconde) l'arrête. Un client coupé par le réseau reprend avec `Last-Event-ID` sur n'importe quelle
+réplique. Le web le fait seul, deux fois au plus.
+
+### D-32 — Classement d'intention en cascade, mesuré sur un jeu de référence
+
+Les règles répondent quand elles sont sûres. Sinon, avec `griote.intent.router=cascade`, le modèle
+répond par une étiquette, à température nulle et en quelques jetons. C'est la cascade de FrugalGPT
+et le routeur d'Adaptive-RAG. `ReferenceSetTest` garde le plancher des règles à chaque build
+(42 questions, français et anglais). `ModelEvaluationTest` compare les modèles sur le même jeu,
+contre un vrai fournisseur, hors CI, et écrit son rapport dans `target/evaluation/`.
+
+### D-33 — Pertinence en trois classes et soutien des citations
+
+La recherche classe chaque passage comme dans CRAG, avec deux seuils de similarité :
+
+- au-dessus de 0,6, il est pertinent ;
+- sous 0,45, il ne l'est pas ;
+- entre les deux, il est ambigu et n'est gardé que si le plein texte l'a aussi trouvé.
+
+En sortie, deux contrôles :
+
+- `QuoteFidelityRule` refuse une citation entre guillemets absente, mot pour mot, du passage cité ;
+- `CitationSupport` mesure la part des citations dont le passage contient les mots porteurs de la
+  phrase. C'est une borne basse, lexicale, de l'attribution de Rashkin et al. Elle est mesurée
+  (`griote_ai_citations_total`, `ops.ai_trace`) mais ne fait pas refuser une réponse.
+
+### D-34 — Connexion par le compte Griote Project, jeton en cookie httpOnly
+
+La plateforme émet des jetons HS256 (`JWT_SECRET`, `sub` = identifiant du compte, 1 h). Griote AI
+partage ce secret (`GRIOTE_JWT_SECRET`). Le web relaie l'identifiant et le mot de passe à la
+connexion de la plateforme depuis son serveur, et ne garde que le jeton, dans un cookie httpOnly,
+`SameSite=Lax`, qui expire avec lui. Son relais `/api/griote` ajoute ce jeton aux appels au
+backend : les scripts de la page ne le voient jamais. Hors production, sans session, un jeton de
+développement le remplace. À l'expiration, l'utilisateur se reconnecte : pas encore de
+rafraîchissement.
+
+### D-35 — Le corpus comme serveur MCP
+
+Le serveur MCP de Spring AI (Streamable HTTP, `/mcp`) expose un outil, `search_griote_corpus`.
+Il passe par la même recherche, la même notation de pertinence et le même contrôle d'accès que
+les réponses, au nom de l'utilisateur du jeton. Il renvoie des passages, jamais du texte généré.
+Un autre agent cite ainsi Griote Project sans que le corpus sorte de ses droits.
 
 ## Questions ouvertes (du dossier)
 

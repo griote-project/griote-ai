@@ -54,6 +54,13 @@ public class InMemoryConversationStore implements ConversationStore {
         messages.removeIf(message -> message.conversationId().equals(conversationId));
     }
 
+    @Override
+    public int deleteInactiveBefore(java.time.Instant cutoff) {
+        List<UUID> inactive = conversations.values().stream().filter(c -> c.updatedAt().isBefore(cutoff)).map(Conversation::id).toList();
+        inactive.forEach(this::delete);
+        return inactive.size();
+    }
+
     private static Conversation copy(Conversation c) {
         return Conversation.restore(c.id(), c.ownerId(), c.title(), c.createdAt(), c.updatedAt());
     }

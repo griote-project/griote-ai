@@ -90,6 +90,12 @@ class JdbcConversationStore implements ConversationStore {
         jdbc.sql("DELETE FROM ops.conversation WHERE id = :id").param("id", conversationId).update();
     }
 
+    @Override
+    public int deleteInactiveBefore(Instant cutoff) {
+        // Messages and their traces go with them: ON DELETE CASCADE (V1).
+        return jdbc.sql("DELETE FROM ops.conversation WHERE updated_at < :cutoff").param("cutoff", Timestamp.from(cutoff)).update();
+    }
+
     private static Conversation conversation(ResultSet row, int rowNumber) throws SQLException {
         return Conversation.restore(
                 row.getObject("id", UUID.class),

@@ -10,8 +10,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.grioteproject.ai.conversation.port.ConversationStore;
 import com.grioteproject.ai.support.PostgresIT;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -119,6 +122,22 @@ class ResearchFlowIT extends PostgresIT {
                 .andExpect(status().isNotFound());
         mvc.perform(delete("/api/v1/conversations/" + conversationId).with(as(bob))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/conversations").with(as(bob))).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("the retention purge deletes only conversations inactive before the cutoff")
+    void purgesInactiveConversations(@Autowired ConversationStore store) throws Exception {
+        String subject = "erin-" + UUID.randomUUID();
+        UUID old = startConversation(subject);
+        ask(subject, old, "Qu'est-ce qu'un graphe de connaissances ?");
+        UUID recent = startConversation(subject);
+        jdbc.sql("UPDATE ops.conversation SET updated_at = now() - interval '400 days' WHERE id = :id").param("id", old).update();
+
+        store.deleteInactiveBefore(Instant.now().minus(Duration.ofDays(365)));
+
+        assertThat(jdbc.sql("SELECT id FROM ops.conversation WHERE id IN (:old, :recent)").param("old", old).param("recent", recent)
+                .query(UUID.class).list()).containsExactly(recent);
+        assertThat(jdbc.sql("SELECT count(*) FROM ops.message WHERE conversation_id = :id").param("id", old).query(Long.class).single()).isZero();
     }
 
     @Test

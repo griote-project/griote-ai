@@ -51,6 +51,10 @@ griote:
     location: ${GRIOTE_PROMPTS_LOCATION:classpath:prompts}
     profile: research-assistant
     version: ${GRIOTE_PROMPT_VERSION:v1}
+  conversation:
+    # Days an inactive conversation is kept, with its messages and traces; 0 keeps them all.
+    retention-days: ${GRIOTE_CONVERSATION_RETENTION_DAYS:0}
+    purge-cron: ${GRIOTE_CONVERSATION_PURGE_CRON:0 30 3 * * *}
   research:
     quota:
       # Questions per user in any sliding window; 0 means no limit.

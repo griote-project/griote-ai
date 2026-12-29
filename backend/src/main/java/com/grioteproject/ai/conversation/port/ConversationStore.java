@@ -2,6 +2,7 @@ package com.grioteproject.ai.conversation.port;
 
 import com.grioteproject.ai.conversation.domain.Conversation;
 import com.grioteproject.ai.conversation.domain.Message;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,4 +22,7 @@ public interface ConversationStore {
     void append(Conversation conversation, Message message);
 
     void delete(UUID conversationId);
+
+    /** Deletes, with their messages, the conversations last updated before {@code cutoff}. */
+    int deleteInactiveBefore(Instant cutoff);
 }

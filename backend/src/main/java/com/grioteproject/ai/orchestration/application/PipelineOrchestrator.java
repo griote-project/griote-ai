@@ -141,8 +141,11 @@ public class PipelineOrchestrator implements AiOrchestrator {
             }
 
             Verdict verdict = run.step("validation",
-                    () -> validator.validate(new ValidationInput(completion.text(), prompt.sources().size(), prompt.canary())));
+                    () -> validator.validate(new ValidationInput(completion.text(),
+                            prompt.sources().stream().map(Passage::excerpt).toList(), prompt.canary())));
             if (verdict.isConform()) {
+                run.citations = verdict.citations().citations();
+                run.supportedCitations = verdict.citations().supported();
                 if (completion.finishReason() == FinishReason.LENGTH) {
                     run.sink.emit(new AnswerEvent.Notice(AnswerEvent.NoticeCode.ANSWER_TRUNCATED, Messages.ANSWER_TRUNCATED));
                 }
@@ -232,6 +235,8 @@ public class PipelineOrchestrator implements AiOrchestrator {
         int tokensIn;
         int tokensOut;
         boolean tokensEstimated;
+        int citations;
+        int supportedCitations;
 
         Run(ResearchTask task, AnswerSink sink, Instant startedAt) {
             this.task = task;
@@ -259,7 +264,8 @@ public class PipelineOrchestrator implements AiOrchestrator {
             Duration total = Duration.between(startedAt, clock.instant());
             Long firstToken = firstTokenAt == null ? null : Duration.between(startedAt, firstTokenAt).toMillis();
             AnswerTrace trace = new AnswerTrace(task.correlationId(), outcome, intent, model, promptProfile, retrievalStatus,
-                    sourceIds, attempts, violations, total.toMillis(), firstToken, tokensIn, tokensOut, tokensEstimated);
+                    sourceIds, attempts, violations, total.toMillis(), firstToken, tokensIn, tokensOut, tokensEstimated,
+                    citations, supportedCitations);
             telemetry.answerCompleted(trace);
             return new AnswerResult(outcome, text, sources, trace);
         }

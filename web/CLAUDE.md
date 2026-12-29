@@ -3,9 +3,14 @@
 # Griote AI — web
 
 The research assistant of Griote Project (parent platform: `../../griote-Platform`, live at
-griote-project.org). This is a **frontend-only preview**: no backend, no model, no connection
-to the Griote API. Whatever the question, the assistant streams one announcement that presents
-Griote Project and says Griote AI is in development. The UI says so too.
+griote-project.org). Two modes, chosen by `NEXT_PUBLIC_GRIOTE_ASSISTANT`:
+
+- empty (default, what is deployed today): the **preview**. No backend; whatever the question,
+  the assistant streams one announcement that says Griote AI is in development.
+- `backend`: talks to `../backend` through the server relay `src/app/api/griote` (a BFF: it adds
+  the session's JWT from an httpOnly cookie, the browser never sees it). Sign-in goes through
+  `src/app/api/session` to the platform's `POST /api/auth/login`; outside production a dev token
+  stands in. Answers stream over SSE with sources, resume, stop, regenerate and feedback.
 
 Next.js 16 (App Router, `cacheComponents` on), React 19, TypeScript strict, Tailwind CSS 4,
 shadcn/ui on Radix, Lucide, react-markdown. Package manager: pnpm, never npm.
@@ -29,8 +34,10 @@ Read `docs/architecture.md` before changing a layer.
 - `src/core/`: pure domain. Entities, `conversationReducer` (the only way state changes; actions
   are plain data), ports `AssistantGateway` and `ConversationRepository`, `streamReply`. No React,
   no browser, no network. Ids and time come from the injected `DomainContext`.
-- `src/infrastructure/`: adapters. `createAnnouncementGateway` (today's single answer; its text
-  is in `announcement-content.ts`), browser and memory repositories.
+- `src/infrastructure/`: adapters. `createAnnouncementGateway` (the preview's single answer; its
+  text is in `announcement-content.ts`), `createBackendGateway` (SSE, resume, stop, rating),
+  browser, memory and backend repositories, the session client.
+- `src/server/`: server-only helpers of the route handlers (session cookie, dev token).
 - `src/services/services.ts`: the composition root, the only place that picks adapters.
   `ServicesProvider` injects them.
 - `src/features/`: UI by feature. `conversations/conversations-provider.tsx` holds state and
@@ -42,7 +49,10 @@ Read `docs/architecture.md` before changing a layer.
 
 - Read the `griote-ui` skill before any UI change; `emil-design-eng` for polish and motion
 - UI text in French; code, identifiers and comments in English. Comments say why, not what
-- Do not add a backend, fake API routes, or anything that implies a model is connected
+- No fake API routes, and nothing that implies a model is connected when it is not: the preview
+  stays honest, and the backend mode shows what the backend says
+- Route handlers are a relay to the backend or the platform, never business logic; tokens stay
+  in httpOnly cookies, never in `localStorage` or client code
 - Screens depend on `core` interfaces, never on an adapter. New capability = new adapter or new
   `AssistantEvent` variant, not a change to the screens' data flow
 - Mobile is a first-class target: 44px touch targets below `md`, `text-base` inputs, safe-area

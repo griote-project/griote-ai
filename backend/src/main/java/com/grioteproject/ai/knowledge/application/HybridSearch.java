@@ -21,10 +21,12 @@ import java.util.stream.Collectors;
  * The hybrid search of the dossier (ADR-04): nearest vectors and French full text, fused by
  * reciprocal rank (Cormack et al., 2009).
  *
- * <p>Before fusion, a relevance gate in the spirit of Corrective RAG (Yan et al., 2024): when
- * vectors are available, a chunk is kept only if its cosine similarity to the question reaches
- * {@code minSimilarity}. Sharing a word is not enough to be cited. When the embedding model is
- * down, the full text alone answers, and the result says so.
+ * <p>Before fusion, the three-way grading of Corrective RAG (Yan et al., 2024), with two
+ * thresholds on the cosine similarity: from {@code confidentSimilarity} a chunk is correct and
+ * kept; under {@code minSimilarity} it is incorrect and dropped; in between it is ambiguous, and
+ * kept only if the full-text search found it too: two independent retrievers agreeing. The paper
+ * grades with a trained evaluator; the similarity of the embedding model stands in for it here.
+ * When the embedding model is down, the full text alone answers, and the result says so.
  *
  * <p>After fusion, at most {@code maxPerWork} chunks of one work, so that the sources the model
  * sees are diverse.
@@ -36,15 +38,20 @@ public class HybridSearch implements KnowledgeSearch {
     private final ReciprocalRankFusion fusion;
     private final int candidates;
     private final double minSimilarity;
+    private final double confidentSimilarity;
     private final int maxPerWork;
 
     public HybridSearch(IndexReader index, EmbeddingModel embeddings, ReciprocalRankFusion fusion,
-                        int candidates, double minSimilarity, int maxPerWork) {
+                        int candidates, double minSimilarity, double confidentSimilarity, int maxPerWork) {
+        if (confidentSimilarity < minSimilarity) {
+            throw new IllegalArgumentException("confidentSimilarity must be at least minSimilarity");
+        }
         this.index = index;
         this.embeddings = embeddings;
         this.fusion = fusion;
         this.candidates = candidates;
         this.minSimilarity = minSimilarity;
+        this.confidentSimilarity = confidentSimilarity;
         this.maxPerWork = maxPerWork;
     }
 
@@ -69,8 +76,7 @@ public class HybridSearch implements KnowledgeSearch {
             if (lexicalOnly) {
                 fused = fusion.fuse(List.of(ids(lexical)));
             } else {
-                Set<UUID> relevant = vector.stream().filter(hit -> hit.score() >= minSimilarity)
-                        .map(IndexReader.Ranked::chunkId).collect(Collectors.toSet());
+                Set<UUID> relevant = relevant(vector, Set.copyOf(ids(lexical)));
                 fused = fusion.fuse(List.of(
                         ids(vector).stream().filter(relevant::contains).toList(),
                         ids(lexical).stream().filter(relevant::contains).toList()));
@@ -81,6 +87,14 @@ public class HybridSearch implements KnowledgeSearch {
         } catch (RuntimeException exception) {
             throw new KnowledgeUnavailableException("the index cannot be read", exception);
         }
+    }
+
+    /** Correct, or ambiguous and confirmed by the full text. */
+    private Set<UUID> relevant(List<IndexReader.Ranked> vector, Set<UUID> lexical) {
+        return vector.stream()
+                .filter(hit -> hit.score() >= confidentSimilarity || (hit.score() >= minSimilarity && lexical.contains(hit.chunkId())))
+                .map(IndexReader.Ranked::chunkId)
+                .collect(Collectors.toSet());
     }
 
     private List<SearchHit> hits(Map<UUID, Double> fused, Map<UUID, UUID> documents, int limit) {

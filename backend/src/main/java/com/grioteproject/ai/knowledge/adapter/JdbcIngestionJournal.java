@@ -40,4 +40,14 @@ class JdbcIngestionJournal implements IngestionJournal {
         jdbc.sql("UPDATE kb.ingestion_job SET state = 'FAILED', error = :error, updated_at = :at WHERE id = :id")
                 .param("error", bounded).param("at", Timestamp.from(at)).param("id", jobId).update();
     }
+
+    @Override
+    public Instant oldestUnfinished() {
+        return jdbc.sql("SELECT min(started_at) FROM kb.ingestion_job WHERE state IN ('STARTED', 'FETCHED', 'CHUNKED', 'EMBEDDED')")
+                .query((row, number) -> {
+                    Timestamp started = row.getTimestamp(1);
+                    return started == null ? null : started.toInstant();
+                })
+                .single();
+    }
 }

@@ -23,4 +23,7 @@ public interface IngestionJournal {
 
     /** {@code error} names what failed; it never holds the content of a work. */
     void fail(UUID jobId, String error, Instant at);
+
+    /** When the oldest job still in progress started, or null: a job stuck there is a stuck ingestion. */
+    Instant oldestUnfinished();
 }

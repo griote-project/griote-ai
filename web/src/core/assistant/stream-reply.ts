@@ -25,6 +25,9 @@ export async function streamReply({ gateway, request, messageId, signal, dispatc
         case "text-delta":
           dispatch({ type: "assistant/text-appended", conversationId, messageId, text: event.text })
           break
+        case "text-reset":
+          dispatch({ type: "assistant/text-reset", conversationId, messageId })
+          break
         case "links":
           dispatch({ type: "assistant/links-received", conversationId, messageId, links: event.links })
           break

@@ -10,6 +10,7 @@ export type ConversationAction =
   | { type: "conversation/deleted"; conversationId: string }
   | { type: "message/appended"; conversationId: string; message: Message }
   | { type: "assistant/text-appended"; conversationId: string; messageId: string; text: string }
+  | { type: "assistant/text-reset"; conversationId: string; messageId: string }
   | { type: "assistant/links-received"; conversationId: string; messageId: string; links: readonly RelatedLink[] }
   | { type: "assistant/status-changed"; conversationId: string; messageId: string; status: AssistantStatus; at: string }
 
@@ -84,6 +85,8 @@ export function conversationReducer(state: ConversationState, action: Conversati
         ...message,
         content: message.content + action.text,
       }))
+    case "assistant/text-reset":
+      return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, content: "" }))
     case "assistant/links-received":
       return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, links: action.links }))
     case "assistant/status-changed": {

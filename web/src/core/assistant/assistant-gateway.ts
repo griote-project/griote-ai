@@ -14,6 +14,8 @@ export interface AssistantRequest {
 export type AssistantEvent =
   | { type: "text-delta"; text: string }
   | { type: "links"; links: readonly RelatedLink[] }
+  /** Withdraws the text received so far: the assistant rewrites an answer that failed its checks. */
+  | { type: "text-reset" }
   | { type: "done" }
 
 export interface AssistantGateway {

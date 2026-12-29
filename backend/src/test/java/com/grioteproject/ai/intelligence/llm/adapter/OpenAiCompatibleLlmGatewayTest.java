@@ -39,6 +39,10 @@ class OpenAiCompatibleLlmGatewayTest {
     }
 
     private OpenAiCompatibleLlmGateway gateway(int status, String body) throws IOException {
+        return gateway(status, body, LlmProperties.Reasoning.PROVIDER_DEFAULT);
+    }
+
+    private OpenAiCompatibleLlmGateway gateway(int status, String body, LlmProperties.Reasoning reasoning) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
             receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -53,7 +57,7 @@ class OpenAiCompatibleLlmGatewayTest {
         server.start();
         LlmProperties properties = new LlmProperties(LlmProperties.Provider.OPENAI_COMPATIBLE,
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/", "secret-key", "test-model",
-                Duration.ofSeconds(2), Duration.ofSeconds(5), true);
+                Duration.ofSeconds(2), Duration.ofSeconds(5), true, reasoning);
         return new OpenAiCompatibleLlmGateway(HttpClient.newHttpClient(), JsonMapper.builder().build(), properties);
     }
 
@@ -90,6 +94,16 @@ class OpenAiCompatibleLlmGatewayTest {
         assertThat(receivedAuthorization.get()).isEqualTo("Bearer secret-key");
         assertThat(receivedBody.get()).contains("\"model\":\"test-model\"", "\"stream\":true", "\"role\":\"system\"",
                 "\"max_tokens\":100", "\"include_usage\":true");
+        assertThat(receivedBody.get()).doesNotContain("reasoning");
+    }
+
+    @Test
+    @DisplayName("turns hidden reasoning off only when configured to")
+    void disablesReasoning() throws IOException {
+        gateway(200, sse("{\"choices\":[{\"delta\":{\"content\":\"Oui\"}}]}"), LlmProperties.Reasoning.DISABLED)
+                .generate(request(), token -> { });
+
+        assertThat(receivedBody.get()).contains("\"reasoning\":{\"enabled\":false}");
     }
 
     @Test
@@ -136,7 +150,7 @@ class OpenAiCompatibleLlmGatewayTest {
     @DisplayName("refuses to start without base URL or model")
     void requiresConfiguration() {
         LlmProperties incomplete = new LlmProperties(LlmProperties.Provider.OPENAI_COMPATIBLE, null, null, null,
-                Duration.ofSeconds(1), Duration.ofSeconds(1), true);
+                Duration.ofSeconds(1), Duration.ofSeconds(1), true, LlmProperties.Reasoning.PROVIDER_DEFAULT);
         assertThatThrownBy(() -> new OpenAiCompatibleLlmGateway(HttpClient.newHttpClient(), JsonMapper.builder().build(), incomplete))
                 .isInstanceOf(IllegalStateException.class);
     }

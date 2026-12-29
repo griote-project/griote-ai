@@ -133,6 +133,9 @@ public class OpenAiCompatibleLlmGateway implements LlmGateway {
         if (properties.includeUsage()) {
             body.put("stream_options", Map.of("include_usage", true));
         }
+        if (properties.reasoning() == LlmProperties.Reasoning.DISABLED) {
+            body.put("reasoning", Map.of("enabled", false));
+        }
         return json.writeValueAsString(body);
     }
 

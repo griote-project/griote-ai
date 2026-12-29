@@ -47,6 +47,8 @@ griote:
     connect-timeout: 5s
     first-token-timeout: 30s
     include-usage: true
+    # provider-default, or disabled to turn off the hidden reasoning of reasoning models (OpenRouter).
+    reasoning: ${GRIOTE_LLM_REASONING:provider-default}
   prompts:
     location: ${GRIOTE_PROMPTS_LOCATION:classpath:prompts}
     profile: research-assistant

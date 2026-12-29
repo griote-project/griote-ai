@@ -12,11 +12,22 @@ public record LlmProperties(
         String model,
         @DefaultValue("5s") Duration connectTimeout,
         @DefaultValue("30s") Duration firstTokenTimeout,
-        @DefaultValue("true") boolean includeUsage) {
+        @DefaultValue("true") boolean includeUsage,
+        @DefaultValue("provider-default") Reasoning reasoning) {
 
     public enum Provider {
         OFFLINE,
         OPENAI_COMPATIBLE
+    }
+
+    /**
+     * Reasoning models spend hidden tokens before answering, out of the same max_tokens budget.
+     * DISABLED sends {@code "reasoning": {"enabled": false}}, the switch of OpenRouter; other
+     * providers may refuse the field, so it is sent only when asked for.
+     */
+    public enum Reasoning {
+        PROVIDER_DEFAULT,
+        DISABLED
     }
 
     public void requireComplete() {

@@ -1,12 +1,19 @@
 import { GrioteMark } from "@/components/brand/griote-mark"
 import { GRIOTE_AI } from "@/config/site"
-import type { AssistantMessage as AssistantMessageData } from "@/core/conversation/conversation"
+import type { AssistantMessage as AssistantMessageData, Feedback } from "@/core/conversation/conversation"
 
 import { Markdown } from "./markdown"
 import { MessageActions } from "./message-actions"
 import { RelatedLinks } from "./related-links"
+import { SourceList } from "./source-list"
 
-export function AssistantMessage({ message }: { message: AssistantMessageData }) {
+interface AssistantMessageProps {
+  message: AssistantMessageData
+  onRate?: (feedback: Feedback) => void
+  onRegenerate?: () => void
+}
+
+export function AssistantMessage({ message, onRate, onRegenerate }: AssistantMessageProps) {
   const streaming = message.status === "streaming"
   const hasText = message.content.length > 0
 
@@ -31,11 +38,18 @@ export function AssistantMessage({ message }: { message: AssistantMessageData })
         </p>
       )}
 
+      {!streaming && message.sources && <SourceList sources={message.sources} />}
+
       {!streaming && <RelatedLinks links={message.links} />}
 
-      {!streaming && hasText && (
+      {!streaming && (hasText || onRegenerate) && (
         <div className="mt-3 -ml-2 flex items-center sm:-ml-1.5">
-          <MessageActions content={message.content} />
+          <MessageActions
+            content={message.content}
+            feedback={message.feedback}
+            onRate={message.remoteId ? onRate : undefined}
+            onRegenerate={onRegenerate}
+          />
         </div>
       )}
     </article>

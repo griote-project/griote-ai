@@ -3,7 +3,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef } from "react"
 
 import { streamReply } from "@/core/assistant/stream-reply"
-import { createAssistantMessage, createConversation, createUserMessage, type Message } from "@/core/conversation/conversation"
+import { createAssistantMessage, createConversation, createUserMessage, type Feedback, type Message } from "@/core/conversation/conversation"
 import {
   conversationReducer,
   initialConversationState,
@@ -19,6 +19,10 @@ export interface ConversationActions {
   send: (conversationId: string, content: string) => void
   stop: (conversationId: string) => void
   remove: (conversationId: string) => void
+  /** Asks the last question again, in place of its answer. */
+  regenerate: (conversationId: string) => void
+  /** Present only when the assistant records ratings. */
+  rate?: (conversationId: string, messageId: string, feedback: Feedback) => void
 }
 
 const StateContext = createContext<ConversationState | null>(null)
@@ -99,7 +103,27 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
       remove: (conversationId) => {
         controllers.current.get(conversationId)?.abort()
         dispatch({ type: "conversation/deleted", conversationId })
+        void services.conversations.remove?.(conversationId).catch(() => undefined)
       },
+      regenerate: (conversationId) => {
+        const conversation = stateRef.current.byId[conversationId]
+        const last = conversation?.messages.at(-1)
+        if (!conversation || last?.role !== "assistant" || last.status === "streaming") return
+        dispatch({ type: "message/removed", conversationId, messageId: last.id })
+        reply(conversationId, conversation.messages.slice(0, -1))
+      },
+      rate: services.assistant.rate
+        ? (conversationId, messageId, feedback) => {
+            const message = stateRef.current.byId[conversationId]?.messages.find((candidate) => candidate.id === messageId)
+            if (message?.role !== "assistant" || !message.remoteId) return
+            const previous = message.feedback
+            dispatch({ type: "assistant/rated", conversationId, messageId, feedback })
+            void services.assistant.rate?.({ conversationId, remoteId: message.remoteId, feedback }).catch(() => {
+              // Not recorded: the thumb goes back, so the screen never claims what the service did not keep.
+              dispatch({ type: "assistant/rated", conversationId, messageId, feedback: previous ?? null })
+            })
+          }
+        : undefined,
     }),
     [reply, services],
   )

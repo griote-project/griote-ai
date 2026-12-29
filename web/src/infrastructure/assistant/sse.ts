@@ -1,6 +1,8 @@
 export interface ServerSentEvent {
   event: string
   data: string
+  /** The `id` field, when the server numbers its events: what Last-Event-ID resumes from. */
+  id?: string
 }
 
 /**
@@ -33,6 +35,7 @@ export async function* readServerSentEvents(body: ReadableStream<Uint8Array>, si
 
 function parse(block: string): ServerSentEvent | null {
   let event = "message"
+  let id: string | undefined
   const data: string[] = []
   for (const line of block.split("\n")) {
     if (!line || line.startsWith(":")) continue
@@ -41,6 +44,8 @@ function parse(block: string): ServerSentEvent | null {
     const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "")
     if (field === "event") event = value
     else if (field === "data") data.push(value)
+    else if (field === "id") id = value
   }
-  return data.length ? { event, data: data.join("\n") } : null
+  if (!data.length) return null
+  return id === undefined ? { event, data: data.join("\n") } : { event, data: data.join("\n"), id }
 }

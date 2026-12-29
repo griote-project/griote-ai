@@ -37,20 +37,20 @@ function backend(sse: string, calls: string[] = []) {
 }
 
 describe("readServerSentEvents", () => {
-  it("reads events split across chunks, and skips comments", async () => {
+  it("reads events split across chunks, with their ids, and skips comments", async () => {
     const events = []
     for await (const event of readServerSentEvents(stream(": ping\n\nid:1\nevent:delta\nda", 'ta: {"text":"Bon"}\n\nevent:done\ndata: {}\n\n'))) {
       events.push(event)
     }
     expect(events).toEqual([
-      { event: "delta", data: '{"text":"Bon"}' },
+      { event: "delta", data: '{"text":"Bon"}', id: "1" },
       { event: "done", data: "{}" },
     ])
   })
 })
 
 describe("createBackendGateway", () => {
-  it("opens one remote conversation, streams the answer, then lists its sources", async () => {
+  it("opens one remote conversation, streams the answer with its sources, and keeps the stored id", async () => {
     const calls: string[] = []
     const sse = [
       'event:sources\ndata: {"sources":[{"number":1,"sourceId":"local:a","title":"Fraude","locator":"Méthode","url":null}]}\n\n',
@@ -62,9 +62,12 @@ describe("createBackendGateway", () => {
     const events = await collect(gateway.reply({ conversationId: "local-1", messages: [question] }, new AbortController().signal))
     await collect(gateway.reply({ conversationId: "local-1", messages: [question] }, new AbortController().signal))
 
-    expect(events[0]).toEqual({ type: "text-delta", text: "Voir [1]." })
-    expect(events[1]).toEqual({ type: "text-delta", text: "\n\n**Sources**\n\n1. Fraude — Méthode" })
-    expect(events.at(-1)).toEqual({ type: "done" })
+    expect(events).toEqual([
+      { type: "sources", sources: [{ number: 1, title: "Fraude", locator: "Méthode", url: null }] },
+      { type: "text-delta", text: "Voir [1]." },
+      { type: "stored", remoteId: "m" },
+      { type: "done" },
+    ])
     expect(calls.filter((call) => call.endsWith("/v1/conversations"))).toHaveLength(1)
     expect(calls).toContain("/api/griote/v1/conversations/remote-1/messages")
   })
@@ -93,5 +96,47 @@ describe("createBackendGateway", () => {
     const events = await collect(gateway.reply({ conversationId: "local-3", messages: [question] }, new AbortController().signal))
 
     expect(events).toEqual([{ type: "text-delta", text: "Vous avez posé 100 questions en 24 heures." }, { type: "done" }])
+  })
+
+  it("resumes a cut stream from the last event id, on the stream the backend named", async () => {
+    const calls: { url: string; lastEventId?: string | null }[] = []
+    const gateway = createBackendGateway({
+      fetch: async (input, init) => {
+        const url = String(input)
+        calls.push({ url, lastEventId: new Headers(init?.headers).get("Last-Event-ID") })
+        if (url.endsWith("/v1/conversations")) return Response.json({ id: "remote-4" }, { status: 201 })
+        if (url.includes("/v1/streams/")) {
+          return new Response(stream('id:2\nevent:delta\ndata: {"text":" suite"}\n\nid:3\nevent:done\ndata: {"messageId":"m4"}\n\n'))
+        }
+        // Cut after the first event, with no final event.
+        return new Response(stream('id:1\nevent:delta\ndata: {"text":"Début"}\n\n'), { headers: { "X-Griote-Stream": "s-1" } })
+      },
+    })
+
+    const events = await collect(gateway.reply({ conversationId: "local-4", messages: [question] }, new AbortController().signal))
+
+    expect(events).toEqual([
+      { type: "text-delta", text: "Début" },
+      { type: "text-delta", text: " suite" },
+      { type: "stored", remoteId: "m4" },
+      { type: "done" },
+    ])
+    expect(calls.at(-1)).toEqual({ url: "/api/griote/v1/streams/s-1", lastEventId: "1" })
+  })
+
+  it("sends a rating for a stored answer of the conversation", async () => {
+    const calls: { url: string; method?: string; body?: string }[] = []
+    const remoteIds = new Map([["local-5", "remote-5"]])
+    const gateway = createBackendGateway({
+      remoteIds,
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), method: init?.method, body: String(init?.body) })
+        return new Response(null, { status: 204 })
+      },
+    })
+
+    await gateway.rate?.({ conversationId: "local-5", remoteId: "m5", feedback: "down" })
+
+    expect(calls).toEqual([{ url: "/api/griote/v1/conversations/remote-5/messages/m5/feedback", method: "PUT", body: '{"rating":"down"}' }])
   })
 })

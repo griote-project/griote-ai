@@ -75,6 +75,30 @@ describe("conversationReducer", () => {
     expect(selectHasActiveReply(next)).toBe(false)
   })
 
+  it("receives sources and the stored id, rates, withdraws a rating, and removes an answer", () => {
+    const { state, conversation, context } = withConversation()
+    const answer = createAssistantMessage(context)
+    const conversationId = conversation.id
+    const messageId = answer.id
+    let next = conversationReducer(state, { type: "message/appended", conversationId, message: answer })
+    next = conversationReducer(next, {
+      type: "assistant/sources-received",
+      conversationId,
+      messageId,
+      sources: [{ number: 1, title: "Fraude", locator: "p. 3", url: null }],
+    })
+    next = conversationReducer(next, { type: "assistant/stored", conversationId, messageId, remoteId: "r1" })
+    next = conversationReducer(next, { type: "assistant/rated", conversationId, messageId, feedback: "up" })
+    const rated = next.byId[conversationId]?.messages.at(-1)
+    expect(rated).toMatchObject({ remoteId: "r1", feedback: "up", sources: [{ number: 1, locator: "p. 3" }] })
+
+    next = conversationReducer(next, { type: "assistant/rated", conversationId, messageId, feedback: null })
+    expect(next.byId[conversationId]?.messages.at(-1)).not.toHaveProperty("feedback")
+
+    next = conversationReducer(next, { type: "message/removed", conversationId, messageId })
+    expect(next.byId[conversationId]?.messages.map((message) => message.id)).not.toContain(messageId)
+  })
+
   it("deletes a conversation", () => {
     const { state, conversation } = withConversation()
     const next = conversationReducer(state, { type: "conversation/deleted", conversationId: conversation.id })

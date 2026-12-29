@@ -1,4 +1,4 @@
-import type { AssistantMessage, AssistantStatus, Conversation, Message, RelatedLink } from "./conversation"
+import type { AssistantMessage, AssistantStatus, Conversation, Feedback, Message, RelatedLink, SourceCitation } from "./conversation"
 
 /**
  * Every change to the conversations goes through this reducer. Actions are plain data, so
@@ -12,6 +12,11 @@ export type ConversationAction =
   | { type: "assistant/text-appended"; conversationId: string; messageId: string; text: string }
   | { type: "assistant/text-reset"; conversationId: string; messageId: string }
   | { type: "assistant/links-received"; conversationId: string; messageId: string; links: readonly RelatedLink[] }
+  | { type: "assistant/sources-received"; conversationId: string; messageId: string; sources: readonly SourceCitation[] }
+  | { type: "assistant/stored"; conversationId: string; messageId: string; remoteId: string }
+  /** null withdraws a rating the service did not record. */
+  | { type: "assistant/rated"; conversationId: string; messageId: string; feedback: Feedback | null }
+  | { type: "message/removed"; conversationId: string; messageId: string }
   | { type: "assistant/status-changed"; conversationId: string; messageId: string; status: AssistantStatus; at: string }
 
 export interface ConversationState {
@@ -87,6 +92,22 @@ export function conversationReducer(state: ConversationState, action: Conversati
       }))
     case "assistant/text-reset":
       return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, content: "" }))
+    case "assistant/sources-received":
+      return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, sources: action.sources }))
+    case "assistant/stored":
+      return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, remoteId: action.remoteId }))
+    case "assistant/rated":
+      return updateAssistant(state, action.conversationId, action.messageId, (message) => {
+        if (action.feedback) return { ...message, feedback: action.feedback }
+        const withoutFeedback = { ...message }
+        delete withoutFeedback.feedback
+        return withoutFeedback
+      })
+    case "message/removed":
+      return update(state, action.conversationId, (conversation) => ({
+        ...conversation,
+        messages: conversation.messages.filter((message) => message.id !== action.messageId),
+      }))
     case "assistant/links-received":
       return updateAssistant(state, action.conversationId, action.messageId, (message) => ({ ...message, links: action.links }))
     case "assistant/status-changed": {

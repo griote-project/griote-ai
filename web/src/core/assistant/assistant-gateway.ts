@@ -1,4 +1,4 @@
-import type { Message, RelatedLink } from "@/core/conversation/conversation"
+import type { Feedback, Message, RelatedLink, SourceCitation } from "@/core/conversation/conversation"
 
 export interface AssistantRequest {
   conversationId: string
@@ -16,8 +16,14 @@ export type AssistantEvent =
   | { type: "links"; links: readonly RelatedLink[] }
   /** Withdraws the text received so far: the assistant rewrites an answer that failed its checks. */
   | { type: "text-reset" }
+  /** The works the answer may cite as [n], before its first word. */
+  | { type: "sources"; sources: readonly SourceCitation[] }
+  /** The answer is stored by the service under this id. */
+  | { type: "stored"; remoteId: string }
   | { type: "done" }
 
 export interface AssistantGateway {
   reply(request: AssistantRequest, signal: AbortSignal): AsyncIterable<AssistantEvent>
+  /** Absent when the assistant keeps no record to rate. */
+  rate?(request: { conversationId: string; remoteId: string; feedback: Feedback }): Promise<void>
 }

@@ -7,4 +7,6 @@ import type { Conversation } from "./conversation"
 export interface ConversationRepository {
   load(): Promise<Conversation[]>
   save(conversations: readonly Conversation[]): Promise<void>
+  /** For a store that keeps each conversation on its own; others forget it at the next save. */
+  remove?(conversationId: string): Promise<void>
 }

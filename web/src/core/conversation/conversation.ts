@@ -5,6 +5,16 @@ export interface RelatedLink {
   href: string
 }
 
+/** A work of the corpus an answer cites as [number]. */
+export interface SourceCitation {
+  number: number
+  title: string
+  locator: string | null
+  url: string | null
+}
+
+export type Feedback = "up" | "down"
+
 export type AssistantStatus = "streaming" | "done" | "stopped" | "failed"
 
 export interface UserMessage {
@@ -20,6 +30,10 @@ export interface AssistantMessage {
   /** Markdown. */
   readonly content: string
   readonly links: readonly RelatedLink[]
+  readonly sources?: readonly SourceCitation[]
+  /** The id the assistant's service gave this answer: what feedback refers to. */
+  readonly remoteId?: string
+  readonly feedback?: Feedback
   readonly status: AssistantStatus
   readonly createdAt: string
 }

@@ -1,0 +1,19 @@
+# Garage for development: one node, one copy. Production runs three nodes with
+# replication_factor = 3 and secrets from the environment, never these.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+# Dev only: a fixed value so that the volume survives a restart.
+rpc_secret = "4f8f2a1c9b7e6d5c3a2b1f0e9d8c7b6a5f4e3d2c1b0a99887766554433221100"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[admin]
+api_bind_addr = "[::]:3903"

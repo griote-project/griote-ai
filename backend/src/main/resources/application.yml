@@ -16,10 +16,37 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  data:
+    redis:
+      # Valkey speaks the Redis protocol; Lettuce multiplexes one connection per instance.
+      url: ${GRIOTE_VALKEY_URL:redis://localhost:6380}
+      timeout: 2s
+  ai:
+    mcp:
+      server:
+        # The corpus as MCP tools for other agents, over Streamable HTTP at /mcp, same tokens as the API.
+        enabled: ${GRIOTE_MCP_ENABLED:true}
+        name: griote-ai
+        version: 0.1.0
+        protocol: streamable
+        type: sync
+        instructions: Recherche dans le corpus de Griote Project ; chaque passage renvoyé est à citer avec son titre et sa page.
+        capabilities:
+          tool: true
+          prompt: false
+          resource: false
+          completion: false
 
 server:
   port: 8081
   shutdown: graceful
+  http2:
+    # h2c behind the ingress: many concurrent SSE streams on one connection.
+    enabled: true
+  compression:
+    enabled: true
+    # Never text/event-stream: compression would buffer the tokens.
+    mime-types: application/json,application/problem+json
 
 management:
   endpoints:
@@ -30,8 +57,26 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    redis:
+      enabled: ${GRIOTE_VALKEY_ENABLED:false}
+  tracing:
+    # Traces over OTLP (Grafana LGTM in dev, Tempo or Langfuse in production): HTTP, the pipeline
+    # steps, JDBC, Valkey, and Spring AI's gen_ai spans with token usage. Off unless asked.
+    export:
+      enabled: ${GRIOTE_TRACING_ENABLED:false}
+    sampling:
+      probability: ${GRIOTE_TRACING_SAMPLING:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${GRIOTE_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
 
 griote:
+  valkey:
+    # Shared state of the replicas (ADR-09). Without it, quotas and the queue live in PostgreSQL and in memory.
+    enabled: ${GRIOTE_VALKEY_ENABLED:false}
   identity:
     # Exactly one of the two: an OIDC JWK set, or the HMAC secret shared with Griote Platform.
     jwk-set-uri: ${GRIOTE_JWK_SET_URI:}
@@ -49,11 +94,24 @@ griote:
     include-usage: true
     # provider-default, or disabled to turn off the hidden reasoning of reasoning models (OpenRouter).
     reasoning: ${GRIOTE_LLM_REASONING:provider-default}
+  intent:
+    # keywords: rules only. cascade: the model settles what the rules are unsure of (one short call).
+    router: ${GRIOTE_INTENT_ROUTER:keywords}
   integration:
-    # none, or local: a folder of Markdown works, until Griote Platform exposes its v1 API.
+    # none; local: a folder of Markdown or PDF works; platform: the v1 API of Griote Platform.
     source: ${GRIOTE_SOURCE:none}
     local:
       path: ${GRIOTE_SOURCE_LOCAL_PATH:}
+    platform:
+      base-url: ${GRIOTE_PLATFORM_API_URL:}
+      token: ${GRIOTE_PLATFORM_TOKEN:}
+  storage:
+    # none, or s3: the original files in Garage (ADR-10), or any S3 server.
+    provider: ${GRIOTE_STORAGE_PROVIDER:none}
+    endpoint: ${GRIOTE_STORAGE_ENDPOINT:http://localhost:3900}
+    bucket: ${GRIOTE_STORAGE_BUCKET:griote-ai-works}
+    access-key: ${GRIOTE_STORAGE_ACCESS_KEY:}
+    secret-key: ${GRIOTE_STORAGE_SECRET_KEY:}
   embedding:
     # none: the corpus is not indexed. openai-compatible: any /v1/embeddings (Ollama, vLLM...), 1,024 dimensions.
     provider: ${GRIOTE_EMBEDDING_PROVIDER:none}
@@ -64,6 +122,7 @@ griote:
   knowledge:
     search:
       min-similarity: ${GRIOTE_KNOWLEDGE_MIN_SIMILARITY:0.45}
+      confident-similarity: ${GRIOTE_KNOWLEDGE_CONFIDENT_SIMILARITY:0.6}
     sync:
       on-startup: ${GRIOTE_KNOWLEDGE_SYNC_ON_STARTUP:false}
       # A cron (UTC), or "-" for never.
@@ -90,3 +149,10 @@ griote:
     retrieval-limit: 6
   api:
     answer-timeout: 180s
+    # Signs the webhooks of Griote Platform (HMAC-SHA256, at least 32 bytes); empty refuses them all.
+    webhook-secret: ${GRIOTE_WEBHOOK_SECRET:}
+  observability:
+    price:
+      # Dollars per million tokens of the configured model; 0 for a self-hosted one.
+      input-per-million: ${GRIOTE_PRICE_INPUT_PER_MILLION:0}
+      output-per-million: ${GRIOTE_PRICE_OUTPUT_PER_MILLION:0}

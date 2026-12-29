@@ -1,4 +1,8 @@
-# Local database for Griote AI. Port 5435: 5432 and 5434 are often taken by other local stacks.
+# Local stack for Griote AI, open source and self-hosted only (D-23, ADR-09, ADR-10):
+#   docker compose -f docker-compose.dev.yml up -d --wait          PostgreSQL, Valkey, Garage
+#   docker compose -f docker-compose.dev.yml --profile ai up -d     + Ollama (embeddings, LLM)
+#   docker compose -f docker-compose.dev.yml --profile observability up -d   + Grafana LGTM
+# Host ports avoid the usual ones (5432, 5434, 6379, 9000), often taken by other local stacks.
 name: griote-ai
 services:
   postgres:
@@ -17,15 +21,56 @@ services:
       interval: 5s
       retries: 10
 
-  # Embedding model run locally (D-23). Started with: docker compose --profile ai up -d
+  # Valkey (BSD): quotas, access cache, query vectors, ingestion queue, SSE replay (ADR-09).
+  # Losing it loses only caches and replays; the queue is rebuilt by the next full sync.
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    command: ["valkey-server", "--save", "60", "1", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - griote-ai-valkey:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # Garage (AGPL), S3-compatible object storage for the original files of the works (ADR-10).
+  # First start: scripts/garage-init.sh creates the layout, the bucket and the dev key.
+  garage:
+    image: dxflrs/garage:v2.1.0
+    ports:
+      - "3900:3900"
+    volumes:
+      - ./ops/garage/garage.toml:/etc/garage.toml:ro
+      - griote-ai-garage-meta:/var/lib/garage/meta
+      - griote-ai-garage-data:/var/lib/garage/data
+
+  # Embedding model and LLM run locally (D-23).
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.26
     profiles: ["ai"]
     ports:
       - "11434:11434"
     volumes:
       - griote-ai-ollama:/root/.ollama
 
+  # Grafana, Tempo, Loki, Prometheus and an OpenTelemetry collector in one container (Apache 2.0):
+  # traces, logs and metrics of the backend over OTLP, Grafana on http://localhost:3001.
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
+    profiles: ["observability"]
+    ports:
+      - "3001:3000"
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - griote-ai-lgtm:/data
+
 volumes:
   griote-ai-pg:
+  griote-ai-valkey:
+  griote-ai-garage-meta:
+  griote-ai-garage-data:
   griote-ai-ollama:
+  griote-ai-lgtm:

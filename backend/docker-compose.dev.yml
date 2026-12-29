@@ -1,0 +1,20 @@
+# Local database for Griote AI. Port 5435: 5432 and 5434 are often taken by other local stacks.
+name: griote-ai
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: griote_ai
+      POSTGRES_USER: griote
+      POSTGRES_PASSWORD: griote
+    ports:
+      - "5435:5432"
+    volumes:
+      - griote-ai-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U griote -d griote_ai"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  griote-ai-pg:

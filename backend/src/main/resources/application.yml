@@ -1,0 +1,71 @@
+spring:
+  application:
+    name: griote-ai
+  threads:
+    virtual:
+      # Each answer holds a thread for the whole stream: virtual threads make that cheap.
+      enabled: true
+  datasource:
+    url: ${GRIOTE_DB_URL:jdbc:postgresql://localhost:5435/griote_ai}
+    username: ${GRIOTE_DB_USER:griote}
+    password: ${GRIOTE_DB_PASSWORD:griote}
+  flyway:
+    # One schema per kind of data (dossier, section 9): ops now, kb with the knowledge module.
+    schemas: ops
+    default-schema: ops
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8081
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+griote:
+  identity:
+    # Exactly one of the two: an OIDC JWK set, or the HMAC secret shared with Griote Platform.
+    jwk-set-uri: ${GRIOTE_JWK_SET_URI:}
+    hmac-secret: ${GRIOTE_JWT_SECRET:}
+    issuer: ${GRIOTE_JWT_ISSUER:}
+    audience: ${GRIOTE_JWT_AUDIENCE:}
+  llm:
+    # offline: no model, an honest notice is streamed. openai-compatible: any /v1/chat/completions.
+    provider: ${GRIOTE_LLM_PROVIDER:offline}
+    base-url: ${GRIOTE_LLM_BASE_URL:}
+    api-key: ${GRIOTE_LLM_API_KEY:}
+    model: ${GRIOTE_LLM_MODEL:}
+    connect-timeout: 5s
+    first-token-timeout: 30s
+    include-usage: true
+  prompts:
+    location: ${GRIOTE_PROMPTS_LOCATION:classpath:prompts}
+    profile: research-assistant
+    version: ${GRIOTE_PROMPT_VERSION:v1}
+  conversation:
+    # Days an inactive conversation is kept, with its messages and traces; 0 keeps them all.
+    retention-days: ${GRIOTE_CONVERSATION_RETENTION_DAYS:0}
+    purge-cron: ${GRIOTE_CONVERSATION_PURGE_CRON:0 30 3 * * *}
+  research:
+    quota:
+      # Questions per user in any sliding window; 0 means no limit.
+      max-questions: ${GRIOTE_QUOTA_MAX_QUESTIONS:100}
+      window: ${GRIOTE_QUOTA_WINDOW:24h}
+  orchestration:
+    max-question-chars: 4000
+    history-token-budget: 3000
+    max-output-tokens: 1200
+    temperature: 0.2
+    max-attempts: 2
+    retrieval-limit: 6
+  api:
+    answer-timeout: 180s

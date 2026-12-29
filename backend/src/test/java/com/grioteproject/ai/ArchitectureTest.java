@@ -36,7 +36,7 @@ class ArchitectureTest {
         noClasses().that().resideInAnyPackage(
                         ROOT + ".*.domain..", ROOT + ".*.application..", ROOT + ".*.port..",
                         ROOT + ".conversation", ROOT + ".identity", ROOT + ".research", ROOT + ".orchestration",
-                        ROOT + ".integration", ROOT + ".intelligence.*")
+                        ROOT + ".integration", ROOT + ".knowledge", ROOT + ".intelligence.*")
                 .and().resideOutsideOfPackage(ROOT + ".intelligence.config..")
                 .and().doNotHaveSimpleName("package-info")
                 .should().dependOnClassesThat().resideInAnyPackage(FRAMEWORKS)
@@ -74,7 +74,7 @@ class ArchitectureTest {
     @DisplayName("conversation context and knowledge stay apart (dossier, principle 5)")
     void contextIsNotKnowledge() {
         noClasses().that().resideInAPackage(ROOT + ".conversation..")
-                .should().dependOnClassesThat().resideInAnyPackage(ROOT + ".intelligence..", ROOT + ".integration..")
+                .should().dependOnClassesThat().resideInAnyPackage(ROOT + ".intelligence..", ROOT + ".integration..", ROOT + ".knowledge..")
                 .check(classes);
     }
 

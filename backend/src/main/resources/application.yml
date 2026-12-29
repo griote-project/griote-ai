@@ -10,8 +10,8 @@ spring:
     username: ${GRIOTE_DB_USER:griote}
     password: ${GRIOTE_DB_PASSWORD:griote}
   flyway:
-    # One schema per kind of data (dossier, section 9): ops now, kb with the knowledge module.
-    schemas: ops
+    # One schema per kind of data (dossier, section 9): ops for the context, kb for the knowledge.
+    schemas: ops,kb
     default-schema: ops
   mvc:
     problemdetails:
@@ -49,6 +49,25 @@ griote:
     include-usage: true
     # provider-default, or disabled to turn off the hidden reasoning of reasoning models (OpenRouter).
     reasoning: ${GRIOTE_LLM_REASONING:provider-default}
+  integration:
+    # none, or local: a folder of Markdown works, until Griote Platform exposes its v1 API.
+    source: ${GRIOTE_SOURCE:none}
+    local:
+      path: ${GRIOTE_SOURCE_LOCAL_PATH:}
+  embedding:
+    # none: the corpus is not indexed. openai-compatible: any /v1/embeddings (Ollama, vLLM...), 1,024 dimensions.
+    provider: ${GRIOTE_EMBEDDING_PROVIDER:none}
+    base-url: ${GRIOTE_EMBEDDING_BASE_URL:}
+    api-key: ${GRIOTE_EMBEDDING_API_KEY:}
+    model: ${GRIOTE_EMBEDDING_MODEL:}
+    query-instruction: ${GRIOTE_EMBEDDING_QUERY_INSTRUCTION:}
+  knowledge:
+    search:
+      min-similarity: ${GRIOTE_KNOWLEDGE_MIN_SIMILARITY:0.45}
+    sync:
+      on-startup: ${GRIOTE_KNOWLEDGE_SYNC_ON_STARTUP:false}
+      # A cron (UTC), or "-" for never.
+      cron: ${GRIOTE_KNOWLEDGE_SYNC_CRON:-}
   prompts:
     location: ${GRIOTE_PROMPTS_LOCATION:classpath:prompts}
     profile: research-assistant

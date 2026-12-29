@@ -19,7 +19,11 @@ import org.springframework.stereotype.Component;
  *       (UNAVAILABLE and NO_MATCH over all but SKIPPED)</li>
  *   <li>validation rejection rate: {@code griote_ai_validation_violations_total} by {@code code}
  *       over {@code griote_ai_answers_total}</li>
- *   <li>cost: {@code griote_ai_tokens_total} by {@code direction} and {@code model}</li>
+ *   <li>share of verified citations: {@code griote_ai_citations_total} with {@code supported=true}
+ *       over all</li>
+ *   <li>cost: {@code griote_ai_tokens_total} by {@code direction} and {@code model}, and
+ *       {@code griote_ai_cost_usd_total} at the configured price (zero for a self-hosted model);
+ *       per conversation, the view {@code ops.conversation_usage}</li>
  * </ul>
  *
  * <p>Tags take values from closed sets (outcomes, statuses, codes, the configured model), never
@@ -31,9 +35,11 @@ class MicrometerPipelineTelemetry implements PipelineTelemetry {
     private static final String NO_MODEL = "none";
 
     private final MeterRegistry registry;
+    private final ModelPrice price;
 
-    MicrometerPipelineTelemetry(MeterRegistry registry) {
+    MicrometerPipelineTelemetry(MeterRegistry registry, ModelPrice price) {
         this.registry = registry;
+        this.price = price;
     }
 
     @Override
@@ -60,6 +66,15 @@ class MicrometerPipelineTelemetry implements PipelineTelemetry {
                 Counter.builder("griote.ai.validation.violations").tag("code", code).register(registry).increment());
         tokens("in", model, trace.tokensEstimated(), trace.tokensIn());
         tokens("out", model, trace.tokensEstimated(), trace.tokensOut());
+        if (trace.citations() > 0) {
+            Counter.builder("griote.ai.citations").tag("supported", "true").register(registry).increment(trace.supportedCitations());
+            Counter.builder("griote.ai.citations").tag("supported", "false").register(registry)
+                    .increment(trace.citations() - trace.supportedCitations());
+        }
+        double cost = price.of(trace.tokensIn(), trace.tokensOut());
+        if (cost > 0) {
+            Counter.builder("griote.ai.cost").baseUnit("usd").tag("model", model).register(registry).increment(cost);
+        }
     }
 
     private void tokens(String direction, String model, boolean estimated, int count) {

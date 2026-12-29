@@ -13,11 +13,11 @@ import org.junit.jupiter.api.Test;
 class MicrometerPipelineTelemetryTest {
 
     final SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    final MicrometerPipelineTelemetry telemetry = new MicrometerPipelineTelemetry(registry);
+    final MicrometerPipelineTelemetry telemetry = new MicrometerPipelineTelemetry(registry, new ModelPrice(1.0, 2.0));
 
     static AnswerTrace trace(Outcome outcome, String model, String retrieval, Long firstToken, List<String> violations) {
         return new AnswerTrace("corr", outcome, "LITERATURE", model, "p@v1", retrieval, List.of(), 1 + violations.size(),
-                violations, 900, firstToken, 120, 40, false);
+                violations, 900, firstToken, 120, 40, false, 0, 0);
     }
 
     @Test

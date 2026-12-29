@@ -15,17 +15,19 @@ import java.util.Optional;
 public class RuleBasedResponseValidator implements ResponseValidator {
 
     private final List<ValidationRule> rules;
+    private final CitationSupport support = new CitationSupport();
 
     public RuleBasedResponseValidator(List<ValidationRule> rules) {
         this.rules = List.copyOf(rules);
     }
 
     public static RuleBasedResponseValidator standard() {
-        return new RuleBasedResponseValidator(List.of(new NonEmptyAnswerRule(), new CitationIntegrityRule(), new PromptLeakRule()));
+        return new RuleBasedResponseValidator(List.of(
+                new NonEmptyAnswerRule(), new CitationIntegrityRule(), new QuoteFidelityRule(), new PromptLeakRule()));
     }
 
     @Override
     public Verdict validate(ValidationInput input) {
-        return new Verdict(rules.stream().map(rule -> rule.check(input)).flatMap(Optional::stream).toList());
+        return new Verdict(rules.stream().map(rule -> rule.check(input)).flatMap(Optional::stream).toList(), support.measure(input));
     }
 }

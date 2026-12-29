@@ -64,11 +64,12 @@ class DefaultResearchAssistantTest {
             sink.emit(new AnswerEvent.TextDelta(text));
             return new AnswerResult(outcome, text, List.of(), trace(outcome));
         };
-        return new DefaultResearchAssistant(conversations, orchestrator, traces::put, ledger, quota, Clock.fixed(now, ZoneOffset.UTC));
+        return new DefaultResearchAssistant(conversations, orchestrator, traces::put, ledger, quota,
+                (user, conversation, answer, rating, at) -> true, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static AnswerTrace trace(Outcome outcome) {
-        return new AnswerTrace("corr", outcome, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 5, 1L, 1, 1, false);
+        return new AnswerTrace("corr", outcome, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 5, 1L, 1, 1, false, 0, 0);
     }
 
     @Test

@@ -7,6 +7,8 @@ import java.util.List;
  * ops.ai_trace. It holds no user text, so it can be logged and exported as is.
  *
  * <p>{@code firstTokenMillis} is null when no text was generated (refused input, unavailable model).
+ * {@code citations} counts the citations of the delivered answer, {@code supportedCitations}
+ * those whose passage supports the citing sentence.
  */
 public record AnswerTrace(
         String correlationId,
@@ -22,7 +24,9 @@ public record AnswerTrace(
         Long firstTokenMillis,
         int tokensIn,
         int tokensOut,
-        boolean tokensEstimated) {
+        boolean tokensEstimated,
+        int citations,
+        int supportedCitations) {
 
     public AnswerTrace {
         sourceIds = List.copyOf(sourceIds);

@@ -24,7 +24,7 @@ export function ConversationView({ id }: { id: string }) {
 
 function ConversationThread({ conversation }: { conversation: Conversation }) {
   const { id } = conversation
-  const { send, stop } = useConversationActions()
+  const { send, stop, regenerate, rate } = useConversationActions()
   const streaming = isStreaming(conversation)
   const [value, setValue] = useState("")
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom<HTMLDivElement, HTMLDivElement>()
@@ -49,7 +49,12 @@ function ConversationThread({ conversation }: { conversation: Conversation }) {
                 <UserMessage message={message} />
               </div>
             ) : (
-              <AssistantMessage key={message.id} message={message} />
+              <AssistantMessage
+                key={message.id}
+                message={message}
+                onRate={rate ? (feedback) => rate(id, message.id, feedback) : undefined}
+                onRegenerate={index === conversation.messages.length - 1 && !streaming ? () => regenerate(id) : undefined}
+              />
             ),
           )}
         </div>

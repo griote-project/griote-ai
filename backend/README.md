@@ -5,28 +5,44 @@ adossé aux travaux publiés sur [Griote Project](https://griote-project.org). I
 *Dossier d'architecture* de Griote AI : monolithe modulaire Spring Boot, architecture hexagonale,
 orchestration agentique fondée sur des travaux publiés (voir [docs/references.md](docs/references.md)).
 
-**État : socle du MVP.** Aucun modèle de langage n'est branché par défaut (`offline`) et le
-corpus Griote n'est pas encore consultable : le service le dit à l'utilisateur au lieu de
-l'inventer. Il n'est pas encore relié à Griote Platform.
+**État : MVP en développement.** Sans configuration, aucun modèle n'est branché (`offline`) et
+aucun corpus n'est indexé : le service le dit au lieu d'inventer. Branché, il répond à partir des
+travaux indexés et cite ses sources. Le connecteur de Griote Platform suit un contrat que la
+plateforme n'expose pas encore ([docs/platform-api.md](docs/platform-api.md)) ; en attendant, un
+dossier local de travaux en Markdown ou en PDF sert de source.
 
 | Livré | Pas encore |
 | --- | --- |
-| API v1, authentification JWT, conversations, réponse en flux SSE | Ingestion et recherche dans le corpus (`knowledge`, évolution 1) |
-| Pipeline d'orchestration complet (garde, intention, contexte, prompt, LLM, validation, réécriture) | Connecteur réel vers l'API de Griote Platform (le contrat est posé) |
-| Passerelle LLM compatible OpenAI (n'importe quel `/chat/completions`) | Classifieur d'intention et validateur appuyés sur un modèle |
-| Trace de chaque réponse (`ops.ai_trace`), indicateurs IA sur Prometheus | Langfuse, Valkey, stockage S3 |
-| Quota de questions par utilisateur, conservation configurable des conversations | Déploiement |
-| Règles d'architecture et jeu adversarial vérifiés à chaque build, en CI | |
+| API v1, JWT, conversations, réponse en flux SSE reprenable (`Last-Event-ID`) et arrêtable | API v1 côté plateforme (contrat écrit, à valider) |
+| Pipeline agentique : garde, intention en cascade, contexte, recherche, prompt, LLM, validation, réécriture | Évaluateur de pertinence entraîné, modèle juge d'implication |
+| Spring AI : `ChatModel` et `EmbeddingModel` compatibles OpenAI, lecteur PDF, serveur MCP | OCR des PDF scannés |
+| Corpus `kb` sur pgvector : HNSW, plein texte, fusion RRF, notation CRAG en trois classes | Rafraîchissement du jeton de session |
+| Ingestion Markdown et PDF (sommaire et pages), originaux sur Garage (S3) | Langfuse auto-hébergé (les traces OTLP y vont sans adaptateur) |
+| Valkey : quota, cache d'accès et de vecteurs, file d'ingestion, reprise SSE | |
+| Citations : existence, citations entre guillemets vérifiées, soutien mesuré ; avis 👍/👎 | |
+| Webhooks signés de la plateforme, traces OpenTelemetry, coût et retard d'ingestion | |
+| Image Docker, déploiement vLLM, test de charge k6 | |
 
 ## Démarrer
 
 Prérequis : Java 21, Docker.
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d --wait      # PostgreSQL 17 sur le port 5435
+docker compose -f docker-compose.dev.yml up -d --wait      # PostgreSQL 17 (5435), Valkey (6380), Garage (3900)
+scripts/garage-init.sh                                     # une fois : clé et bucket de dev
 export GRIOTE_JWT_SECRET=$(openssl rand -base64 48)        # au moins 32 octets
 ./mvnw spring-boot:run                                     # http://localhost:8081
 ```
+
+Tous les services de dev sont des images libres auto-hébergées, sans compte chez un fournisseur :
+
+| Service | Image | Rôle | Activer |
+| --- | --- | --- | --- |
+| PostgreSQL 17 + pgvector | `pgvector/pgvector:pg17` | Conversations (`ops`), corpus (`kb`) | toujours |
+| Valkey 9 | `valkey/valkey` (BSD) | Quota, caches, file d'ingestion, reprise SSE | `GRIOTE_VALKEY_ENABLED=true` |
+| Garage 2 | `dxflrs/garage` (AGPL) | Originaux des travaux, API S3 | `GRIOTE_STORAGE_PROVIDER=s3` + clés de `garage-init.sh` |
+| Ollama | `ollama/ollama`, profil `ai` | Modèle et embeddings en local | `--profile ai` |
+| Grafana LGTM | `grafana/otel-lgtm`, profil `observability` | Traces, métriques, journaux (Grafana sur :3001) | `--profile observability`, `GRIOTE_TRACING_ENABLED=true` |
 
 Appeler l'API avec un jeton de développement :
 
@@ -51,6 +67,11 @@ export GRIOTE_LLM_PROVIDER=openai-compatible
 export GRIOTE_LLM_BASE_URL=http://localhost:11434/v1
 export GRIOTE_LLM_MODEL=qwen3:8b
 ```
+
+Les embeddings suivent la même règle (`ollama pull qwen3-embedding:0.6b`, puis
+`GRIOTE_EMBEDDING_PROVIDER=openai-compatible`, `GRIOTE_EMBEDDING_BASE_URL=http://localhost:11434/v1`,
+`GRIOTE_EMBEDDING_MODEL=qwen3-embedding:0.6b`). Pour un corpus de test sans plateforme :
+`GRIOTE_SOURCE=local`, `GRIOTE_SOURCE_LOCAL_PATH=corpus-demo`, `GRIOTE_KNOWLEDGE_SYNC_ON_STARTUP=true`.
 
 Le même adaptateur parle à vLLM en production, et à une offre hébergée gratuite (OpenRouter,
 Groq) pour un essai rapide. Ces offres-là ne reçoivent que des données de test : certaines
@@ -84,7 +105,12 @@ RFC 9457 (`application/problem+json`) avec un `detail` en français.
 | `POST` | `/api/v1/conversations` | `201`, corps optionnel `{"title": "..."}` |
 | `GET` | `/api/v1/conversations/{id}` | La conversation et ses messages |
 | `DELETE` | `/api/v1/conversations/{id}` | `204` ; supprime messages et traces |
-| `POST` | `/api/v1/conversations/{id}/messages` | Flux `text/event-stream`, corps `{"content": "..."}` |
+| `POST` | `/api/v1/conversations/{id}/messages` | Flux `text/event-stream`, corps `{"content": "..."}` ; en-tête `X-Griote-Stream` |
+| `GET` | `/api/v1/streams/{stream}` | Reprend un flux coupé après `Last-Event-ID` (Valkey requis) |
+| `DELETE` | `/api/v1/streams/{stream}` | `202` : arrête la génération, sur n'importe quelle réplique |
+| `PUT` | `/api/v1/conversations/{id}/messages/{message}/feedback` | `204`, corps `{"rating": "UP" \| "DOWN"}` |
+| `POST` | `/api/v1/webhooks/platform` | `202` ; signé HMAC, sans jeton ([docs/platform-api.md](docs/platform-api.md)) |
+| `POST` | `/mcp` | Serveur MCP (Streamable HTTP), outil `search_griote_corpus`, même jeton |
 
 Une conversation d'un autre utilisateur répond `404`, pas `403` : son existence ne fuit pas.
 L'en-tête optionnel `X-Correlation-Id` est repris dans la trace et les journaux.
@@ -100,11 +126,13 @@ Au-delà du quota (100 questions par 24 heures glissantes par défaut), `POST �
 | `sources` | `{sources: [{number, sourceId, title, locator, url}]}` | Les sources que la réponse peut citer en `[n]` |
 | `delta` | `{text}` | Un morceau de réponse, à concaténer |
 | `retract` | `{reason}` | Effacer le texte reçu : une réécriture suit (réponse non conforme) |
-| `done` | `{messageId, outcome, sources}` | Fin normale (`ANSWERED`, ou `STOPPED` si le client s'est déconnecté) |
+| `done` | `{messageId, outcome, sources}` | Fin normale (`ANSWERED`, ou `STOPPED` : arrêt demandé ou, sans Valkey, client parti) |
 | `refused` | `{messageId, message}` | Refus motivé, à afficher tel quel |
 | `error` | `{code, message}` | `LLM_UNAVAILABLE` ou `INTERNAL` ; la question reste enregistrée |
 
-Chaque flux se termine par exactement un événement parmi `done`, `refused` et `error`.
+Chaque flux se termine par exactement un événement parmi `done`, `refused` et `error`. Chaque
+événement porte un `id` : avec Valkey, un client coupé reprend avec `Last-Event-ID` sans perdre
+ni répéter un morceau (décision D-31).
 
 ## Architecture
 
@@ -117,7 +145,10 @@ premier niveau sont publics pour les autres modules. À l'intérieur : `domain` 
 api ─────────► research ─────────► orchestration ─────────► intelligence (6 ports)
  │                │                                          intent · context · retrieval
  │                └──► conversation                          prompt · llm · validation
- └──► identity                              integration : contrat Griote Platform (sans adaptateur)
+ └──► identity                                                       │
+                                            knowledge ◄──────────────┘ (retrieval)
+                                               │  corpus kb, ingestion, recherche hybride
+                                               └──► integration : Griote Platform, dossier local
                                             infrastructure : horloge, exécuteur, métriques
 ```
 
@@ -129,7 +160,8 @@ api ─────────► research ─────────► orche
 | `research` | Cas d'usage « poser une question » : enregistre, orchestre, trace |
 | `orchestration` | Le pipeline agentique. N'importe ni framework, ni SDK, ni client HTTP |
 | `intelligence` | Les six capacités derrière des ports, chacune remplaçable seule |
-| `integration` | `ScientificSourceConnector` : le contrat attendu de l'API v1 de la plateforme |
+| `knowledge` | Le corpus : ingestion (file, extraction, découpage, embeddings, archive S3), recherche hybride |
+| `integration` | `ScientificSourceConnector` : Griote Platform (API v1, accès en cache) ou un dossier local |
 | `infrastructure` | Ce qui est transverse : horloge, threads virtuels, métriques |
 
 ### Le pipeline
@@ -161,10 +193,24 @@ Les indicateurs IA du dossier (section 12) sont sur `/actuator/prometheus` :
 | Temps au premier token, p95 par modèle | `griote_ai_answer_first_token_seconds` (histogramme, étiquette `model`) |
 | Taux de réponses sans sources | `griote_ai_answers_total` par `retrieval` : `UNAVAILABLE` et `NO_MATCH` sur tout sauf `SKIPPED` |
 | Taux de rejet à la validation | `griote_ai_validation_violations_total` par `code`, sur `griote_ai_answers_total` |
-| Coût | `griote_ai_tokens_total` par `direction` (`in`, `out`) et `model` |
+| Coût | `griote_ai_tokens_total` par `direction` et `model` ; `griote_ai_cost_usd_total` au prix de `GRIOTE_PRICE_*` (0 en auto-hébergé) |
+| Part de citations soutenues | `griote_ai_citations_total` par `supported`, et `ops.ai_trace.supported_citations` |
+| Retard de la file d'ingestion | `griote_ai_ingestion_queue_pending`, `griote_ai_ingestion_oldest_unfinished_seconds` |
+| Avis des utilisateurs | `griote_ai_feedback_total` par `rating`, et `ops.answer_feedback` |
 | Durée de chaque étape | `griote_ai_pipeline_step_seconds` par `step` |
 
-« Part de citations vérifiées » et « retard de la file d'ingestion » arriveront avec le corpus.
+Avec `GRIOTE_TRACING_ENABLED=true`, chaque requête est une trace OpenTelemetry (OTLP vers
+`GRIOTE_OTLP_TRACES_ENDPOINT`) : étapes du pipeline, SQL, Valkey et les spans `gen_ai` de Spring
+AI avec les jetons. Langfuse les reçoit sur son point OTLP. La vue `ops.conversation_usage` donne
+le coût par conversation.
+
+### Déployer
+
+[`Dockerfile`](Dockerfile) construit une image en couches, utilisateur non root, ZGC.
+[`../deploy/docker-compose.prod.yml`](../deploy/docker-compose.prod.yml) assemble le web, ce
+service, PostgreSQL, Valkey, Garage et vLLM (Qwen3-8B et Qwen3-Embedding-0.6B sur GPU) ; ses
+secrets sont dans [`../deploy/.env.example`](../deploy/.env.example). Le test de charge :
+`k6 run -e TOKEN=... ops/k6/answers.js`.
 
 ## Règles
 
@@ -178,13 +224,8 @@ Pour aller plus loin : [docs/decisions.md](docs/decisions.md) (décisions et leu
 
 ## Relier Griote Platform
 
-Ce qu'il reste à faire côté plateforme, d'après le dossier d'architecture :
-
-1. **Jetons.** Soit la plateforme partage son secret HS256 (`GRIOTE_JWT_SECRET`), soit les deux
-   services passent par un fournisseur OIDC (`GRIOTE_JWK_SET_URI`). Le `sub` du jeton devient
-   `ops.user_ref.external_subject`.
-2. **API v1 des travaux.** `GET /v1/works?updatedSince=&cursor=`, `GET /v1/works/{id}`,
-   `GET /v1/works/{id}/files/{fileId}`, `POST /v1/access/check`, webhooks `work.updated`,
-   `work.deleted`, `work.access_changed`. Griote AI n'accède jamais à la base de la plateforme.
-3. Côté Griote AI : un adaptateur de `ScientificSourceConnector`, puis le module `knowledge`
-   (schéma `kb`, pgvector) qui remplacera `NoCorpusRetriever`. Rien d'autre ne change.
+Le contrat, les formes JSON et la signature des webhooks sont dans
+[docs/platform-api.md](docs/platform-api.md). Côté plateforme : un jeton de service, le secret
+JWT partagé, les quatre routes `/v1` et les trois webhooks. Côté Griote AI, il suffit alors de
+`GRIOTE_SOURCE=platform`, `GRIOTE_PLATFORM_API_URL`, `GRIOTE_PLATFORM_TOKEN` et
+`GRIOTE_WEBHOOK_SECRET`.

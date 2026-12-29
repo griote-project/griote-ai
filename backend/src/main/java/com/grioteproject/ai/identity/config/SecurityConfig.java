@@ -40,7 +40,11 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         // Actuator is reached from inside the cluster only: the ingress routes /api, not /actuator.
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
+                        // Webhooks carry no user token: each is signed with the secret shared with the platform.
+                        .requestMatchers("/api/v1/webhooks/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
+                        // The MCP server: same tokens as the API, the corpus is never anonymous.
+                        .requestMatchers("/mcp", "/mcp/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()));
         return http.build();

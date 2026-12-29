@@ -13,7 +13,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -22,10 +21,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.openai.OpenAiChatModel;
 
 /** Against a real HTTP server speaking the OpenAI streaming format, on a random local port. */
-class OpenAiCompatibleLlmGatewayTest {
+class SpringAiLlmGatewayTest {
 
     private HttpServer server;
     private final AtomicReference<String> receivedBody = new AtomicReference<>();
@@ -38,7 +38,11 @@ class OpenAiCompatibleLlmGatewayTest {
         }
     }
 
-    private OpenAiCompatibleLlmGateway gateway(int status, String body) throws IOException {
+    private SpringAiLlmGateway gateway(int status, String body) throws IOException {
+        return gateway(status, body, LlmProperties.Reasoning.PROVIDER_DEFAULT);
+    }
+
+    private SpringAiLlmGateway gateway(int status, String body, LlmProperties.Reasoning reasoning) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
             receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -53,8 +57,9 @@ class OpenAiCompatibleLlmGatewayTest {
         server.start();
         LlmProperties properties = new LlmProperties(LlmProperties.Provider.OPENAI_COMPATIBLE,
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/", "secret-key", "test-model",
-                Duration.ofSeconds(2), Duration.ofSeconds(5), true);
-        return new OpenAiCompatibleLlmGateway(HttpClient.newHttpClient(), JsonMapper.builder().build(), properties);
+                Duration.ofSeconds(2), Duration.ofSeconds(5), true, reasoning);
+        return new SpringAiLlmGateway(OpenAiChatModel.builder().options(SpringAiLlmGateway.defaults(properties)).build(),
+                properties, Duration.ofSeconds(5));
     }
 
     private static LlmRequest request() {
@@ -69,14 +74,31 @@ class OpenAiCompatibleLlmGatewayTest {
         return body.append("data: [DONE]\n\n").toString();
     }
 
+    /** A chunk as OpenAI-compatible servers send it; the SDK rejects one without its required fields. */
+    private static String chunk(String delta, String finishReason) {
+        return "{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1767000000,\"model\":\"test-model-2026\","
+                + "\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"finish_reason\":"
+                + (finishReason == null ? "null" : "\"" + finishReason + "\"") + "}]}";
+    }
+
+    private static String content(String text) {
+        return chunk("{\"content\":\"" + text + "\"}", null);
+    }
+
+    private static String usage(int prompt, int completion) {
+        return "{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1767000000,\"model\":\"test-model-2026\","
+                + "\"choices\":[],\"usage\":{\"prompt_tokens\":" + prompt + ",\"completion_tokens\":" + completion
+                + ",\"total_tokens\":" + (prompt + completion) + "}}";
+    }
+
     @Test
     @DisplayName("streams deltas, reads usage and the finish reason, and sends a well-formed request")
     void streams() throws IOException {
         String body = sse(
-                "{\"model\":\"test-model-2026\",\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}",
-                "{\"choices\":[{\"delta\":{\"content\":\"Bon\"}}]}",
-                "{\"choices\":[{\"delta\":{\"content\":\"jour\"},\"finish_reason\":\"stop\"}]}",
-                "{\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2}}");
+                chunk("{\"role\":\"assistant\"}", null),
+                content("Bon"),
+                chunk("{\"content\":\"jour\"}", "stop"),
+                usage(12, 2));
         List<String> tokens = new ArrayList<>();
 
         LlmCompletion completion = gateway(200, body).generate(request(), tokens::add);
@@ -90,12 +112,22 @@ class OpenAiCompatibleLlmGatewayTest {
         assertThat(receivedAuthorization.get()).isEqualTo("Bearer secret-key");
         assertThat(receivedBody.get()).contains("\"model\":\"test-model\"", "\"stream\":true", "\"role\":\"system\"",
                 "\"max_tokens\":100", "\"include_usage\":true");
+        assertThat(receivedBody.get()).doesNotContain("reasoning");
+    }
+
+    @Test
+    @DisplayName("turns hidden reasoning off only when configured to")
+    void disablesReasoning() throws IOException {
+        gateway(200, sse(content("Oui")), LlmProperties.Reasoning.DISABLED)
+                .generate(request(), token -> { });
+
+        assertThat(receivedBody.get()).contains("\"reasoning\":{\"enabled\":false}");
     }
 
     @Test
     @DisplayName("estimates usage when the provider gives none")
     void estimatesUsage() throws IOException {
-        LlmCompletion completion = gateway(200, sse("{\"choices\":[{\"delta\":{\"content\":\"Texte\"}}]}")).generate(request(), token -> { });
+        LlmCompletion completion = gateway(200, sse(content("Texte"))).generate(request(), token -> { });
         assertThat(completion.usage().estimated()).isTrue();
         assertThat(completion.usage().output()).isPositive();
     }
@@ -103,7 +135,7 @@ class OpenAiCompatibleLlmGatewayTest {
     @Test
     @DisplayName("stops reading when the listener cancels")
     void cancels() throws IOException {
-        String body = sse("{\"choices\":[{\"delta\":{\"content\":\"un \"}}]}", "{\"choices\":[{\"delta\":{\"content\":\"deux\"}}]}");
+        String body = sse(content("un "), content("deux"));
         List<String> tokens = new ArrayList<>();
         LlmTokenListener listener = new LlmTokenListener() {
             @Override
@@ -126,7 +158,7 @@ class OpenAiCompatibleLlmGatewayTest {
     @Test
     @DisplayName("turns an HTTP error into LlmUnavailableException, with the status")
     void failsOnHttpError() throws IOException {
-        OpenAiCompatibleLlmGateway gateway = gateway(429, "{\"error\":\"rate limited\"}");
+        SpringAiLlmGateway gateway = gateway(429, "{\"error\":\"rate limited\"}");
         assertThatThrownBy(() -> gateway.generate(request(), token -> { }))
                 .isInstanceOf(LlmUnavailableException.class)
                 .hasMessageContaining("429");
@@ -136,8 +168,8 @@ class OpenAiCompatibleLlmGatewayTest {
     @DisplayName("refuses to start without base URL or model")
     void requiresConfiguration() {
         LlmProperties incomplete = new LlmProperties(LlmProperties.Provider.OPENAI_COMPATIBLE, null, null, null,
-                Duration.ofSeconds(1), Duration.ofSeconds(1), true);
-        assertThatThrownBy(() -> new OpenAiCompatibleLlmGateway(HttpClient.newHttpClient(), JsonMapper.builder().build(), incomplete))
+                Duration.ofSeconds(1), Duration.ofSeconds(1), true, LlmProperties.Reasoning.PROVIDER_DEFAULT);
+        assertThatThrownBy(() -> new SpringAiLlmGateway(org.mockito.Mockito.mock(ChatModel.class), incomplete, Duration.ofSeconds(1)))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

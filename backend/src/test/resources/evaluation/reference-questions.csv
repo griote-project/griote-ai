@@ -1,0 +1,46 @@
+# The reference set of the roadmap: questions a student of Griote Project asks, French and
+# English, each with the intent a good router gives it. ModelEvaluationTest scores routers and
+# models on it; extend it from real (anonymised) questions, never from the answers of a model.
+# lang | intent | question
+fr | LITERATURE | Quels travaux existent sur la détection de fraude au mobile money en Afrique de l'Ouest ?
+fr | LITERATURE | Fais-moi un état de l'art sur la vision par ordinateur appliquée aux maladies du manioc.
+fr | LITERATURE | Existe-t-il des mémoires sur la traduction automatique des langues africaines ?
+fr | LITERATURE | Quelles publications comparent LSTM et Transformers pour prévoir la demande électrique ?
+fr | LITERATURE | Qu'est-ce qui a déjà été fait sur la reconnaissance vocale en wolof ?
+fr | LITERATURE | Donne-moi des références sur l'apprentissage fédéré dans les hôpitaux.
+fr | LITERATURE | Je cherche des articles sur la compression de modèles pour smartphones bas de gamme.
+fr | LITERATURE | Y a-t-il des recherches sur l'irrigation intelligente avec capteurs LoRa ?
+fr | PROBLEM_STATEMENT | Aide-moi à formuler la problématique de mon mémoire sur la cybersécurité des PME.
+fr | PROBLEM_STATEMENT | Quelle question de recherche poser sur l'adoption du paiement mobile en zone rurale ?
+fr | PROBLEM_STATEMENT | Mon hypothèse est que les réseaux de neurones prédisent mieux les pannes : est-elle bien posée ?
+fr | PROBLEM_STATEMENT | Quels objectifs fixer pour un projet de détection de faux billets par image ?
+fr | METHODOLOGY | Quelle méthode utiliser pour évaluer un modèle de classification déséquilibré ?
+fr | METHODOLOGY | Comment construire un jeu de données annoté pour la détection de mauvaises herbes ?
+fr | METHODOLOGY | Quel protocole expérimental pour comparer deux algorithmes de routage ?
+fr | METHODOLOGY | Comment mesurer la latence d'une application mobile de façon rigoureuse ?
+fr | METHODOLOGY | Quelle taille d'échantillon faut-il pour un questionnaire auprès de développeurs ?
+fr | METHODOLOGY | Validation croisée ou jeu de test séparé pour un petit corpus ?
+fr | WRITING | Comment structurer le chapitre de résultats de mon mémoire ?
+fr | WRITING | Aide-moi à rédiger l'introduction d'un article sur la blockchain agricole.
+fr | WRITING | Peux-tu reformuler ce paragraphe de conclusion pour le rendre plus clair ?
+fr | WRITING | Quel plan pour un rapport de stage en génie logiciel ?
+fr | WRITING | Rédige un résumé de 150 mots pour mon travail sur la détection d'intrusion.
+fr | CONCEPT | C'est quoi un réseau de neurones convolutif ?
+fr | CONCEPT | Explique la différence entre précision et rappel.
+fr | CONCEPT | Qu'est-ce que la recherche hybride en recherche d'information ?
+fr | CONCEPT | À quoi sert la normalisation par lots dans un réseau profond ?
+fr | CONCEPT | Pourquoi parle-t-on de surapprentissage ?
+fr | CONVERSATIONAL | Bonjour !
+fr | CONVERSATIONAL | Merci beaucoup
+en | LITERATURE | What papers exist on crop disease detection with smartphone cameras?
+en | LITERATURE | Give me the state of the art on low-resource machine translation for African languages.
+en | LITERATURE | Is there related work on federated learning for mobile health in Africa?
+en | PROBLEM_STATEMENT | Help me phrase a research question about energy forecasting in microgrids.
+en | METHODOLOGY | Which methodology should I use to benchmark two speech recognition models?
+en | METHODOLOGY | How do I evaluate a recommender system offline?
+en | WRITING | How should I outline the related work section of my thesis?
+en | WRITING | Write an abstract for a paper on mobile money fraud detection.
+en | CONCEPT | What is retrieval-augmented generation?
+en | CONCEPT | Explain gradient descent in simple terms.
+en | CONVERSATIONAL | Hello
+en | CONVERSATIONAL | Thanks!

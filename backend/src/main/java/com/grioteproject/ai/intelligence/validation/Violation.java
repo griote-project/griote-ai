@@ -8,6 +8,8 @@ public record Violation(Code code, String feedback) {
     public enum Code {
         EMPTY_ANSWER,
         UNKNOWN_CITATION,
+        /** A quotation attributed to a source that the source does not contain. */
+        MISQUOTED_SOURCE,
         PROMPT_LEAK
     }
 

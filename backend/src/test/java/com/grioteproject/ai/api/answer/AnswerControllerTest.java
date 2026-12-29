@@ -76,6 +76,11 @@ class AnswerControllerTest {
         ExecutorService answerExecutor() {
             return Executors.newVirtualThreadPerTaskExecutor();
         }
+
+        @Bean
+        AnswerReplay answerReplay() {
+            return AnswerReplay.NONE;
+        }
     }
 
     @BeforeEach
@@ -84,7 +89,7 @@ class AnswerControllerTest {
     }
 
     private static AnswerTrace trace() {
-        return new AnswerTrace("corr", Outcome.ANSWERED, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 1, 1L, 1, 1, false);
+        return new AnswerTrace("corr", Outcome.ANSWERED, "CONCEPT", "m", "p@v1", "SKIPPED", List.of(), 1, List.of(), 1, 1L, 1, 1, false, 0, 0);
     }
 
     private String stream(String json) throws Exception {

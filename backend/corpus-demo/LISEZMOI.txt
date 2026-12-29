@@ -1,0 +1,3 @@
+Corpus de démonstration de Griote AI : des travaux FICTIFS, rédigés pour tester l'ingestion, la
+recherche et les citations. Aucun ne décrit une étude réelle ; leurs auteurs n'existent pas.
+Un fichier .md = un travail. Ce fichier-ci (.txt) n'est pas indexé.

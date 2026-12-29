@@ -5,10 +5,11 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Cuts a Markdown text into passages of about {@code targetTokens}, on paragraph boundaries, so
- * that a passage reads on its own when it is cited. A passage repeats the last paragraph of the
- * one before when it is short, so that an idea split across two passages is found in both. Its
- * locator is the nearest heading: what the user sees next to the citation.
+ * Cuts a text into passages of about {@code targetTokens}, on paragraph boundaries, so that a
+ * passage reads on its own when it is cited. A passage repeats the last paragraph of the one
+ * before when it is short, so that an idea split across two passages is found in both. Its
+ * locator is what the user sees next to the citation: the nearest heading, and the pages when
+ * the file has pages ("Méthode, p. 12-13").
  */
 public final class Chunker {
 
@@ -30,7 +31,18 @@ public final class Chunker {
     }
 
     public List<TextChunk> split(String markdown) {
-        List<Block> blocks = blocks(markdown);
+        return split(ExtractedText.markdown(markdown));
+    }
+
+    public List<TextChunk> split(ExtractedText text) {
+        List<Block> blocks = new ArrayList<>();
+        String section = START;
+        for (ExtractedText.Part part : text.parts()) {
+            if (part.heading() != null && !part.heading().isBlank()) {
+                section = part.heading().strip();
+            }
+            section = blocks(part.text(), section, part.page(), blocks);
+        }
         List<TextChunk> chunks = new ArrayList<>();
         List<Block> current = new ArrayList<>();
         int tokens = 0;
@@ -61,14 +73,25 @@ public final class Chunker {
 
     private TextChunk chunk(int ordinal, List<Block> blocks) {
         String content = String.join("\n\n", blocks.stream().map(Block::text).toList());
-        // The section where the passage starts: a heading opening the passage names it.
-        return new TextChunk(ordinal, blocks.getFirst().section(), content, tokens(content));
+        return new TextChunk(ordinal, locator(blocks), content, tokens(content));
     }
 
-    private List<Block> blocks(String markdown) {
-        List<Block> blocks = new ArrayList<>();
-        String section = START;
-        for (String paragraph : markdown.replace("\r\n", "\n").split("\n\\s*\n")) {
+    /** The section where the passage starts (a heading opening the passage names it), then its pages. */
+    static String locator(List<Block> blocks) {
+        String section = blocks.getFirst().section();
+        Integer first = blocks.getFirst().page();
+        Integer last = blocks.getLast().page();
+        if (first == null) {
+            return section;
+        }
+        String pages = last == null || last.equals(first) ? "p. " + first : "p. " + first + "-" + last;
+        return START.equals(section) ? pages : section + ", " + pages;
+    }
+
+    /** Appends the blocks of one part and returns the section in force at its end. */
+    private String blocks(String part, String startSection, Integer page, List<Block> blocks) {
+        String section = startSection;
+        for (String paragraph : part.replace("\r\n", "\n").split("\n\\s*\n")) {
             String text = paragraph.strip();
             if (text.isEmpty()) {
                 continue;
@@ -76,14 +99,14 @@ public final class Chunker {
             var heading = HEADING.matcher(text.lines().findFirst().orElse(""));
             if (heading.matches() && text.lines().count() == 1) {
                 section = heading.group(1).strip();
-                blocks.add(new Block(text, section, true));
+                blocks.add(new Block(text, section, page, true));
                 continue;
             }
             for (String piece : bounded(text)) {
-                blocks.add(new Block(piece, section, false));
+                blocks.add(new Block(piece, section, page, false));
             }
         }
-        return blocks;
+        return section;
     }
 
     /** A paragraph longer than a passage is cut between sentences. */
@@ -109,7 +132,7 @@ public final class Chunker {
         return pieces;
     }
 
-    private record Block(String text, String section, boolean heading) {
+    record Block(String text, String section, Integer page, boolean heading) {
 
         int tokens() {
             return Chunker.tokens(text);

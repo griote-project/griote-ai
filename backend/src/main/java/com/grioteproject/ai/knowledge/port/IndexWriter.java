@@ -35,8 +35,9 @@ public interface IndexWriter {
     record IndexedDocument(UUID id, String contentHash, boolean indexed) {
     }
 
+    /** {@code fileKey}: the original in the document archive, null when none is configured. */
     record DocumentRecord(String sourceRef, String title, List<String> authors, String discipline, String license,
-                          String url, String contentHash, Instant sourceUpdatedAt) {
+                          String url, String contentHash, Instant sourceUpdatedAt, String mediaType, String fileKey) {
 
         public DocumentRecord {
             authors = List.copyOf(authors);

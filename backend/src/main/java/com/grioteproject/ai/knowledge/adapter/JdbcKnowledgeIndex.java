@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 class JdbcKnowledgeIndex implements IndexWriter, IndexReader {
 
+    static final int EF_SEARCH = 100;
+
     private static final String INDEXED = "d.indexed_at IS NOT NULL";
 
     private final JdbcClient jdbc;
@@ -44,14 +46,18 @@ class JdbcKnowledgeIndex implements IndexWriter, IndexReader {
     @Transactional
     public UUID begin(DocumentRecord document) {
         UUID id = jdbc.sql("""
-                INSERT INTO kb.document (id, source_ref, title, authors, discipline, license, url, content_hash, source_updated_at, indexed_at)
-                VALUES (:id, :ref, :title, :authors, :discipline, :license, :url, :hash, :updatedAt, NULL)
+                INSERT INTO kb.document (id, source_ref, title, authors, discipline, license, url, content_hash, source_updated_at,
+                                         media_type, file_key, indexed_at)
+                VALUES (:id, :ref, :title, :authors, :discipline, :license, :url, :hash, :updatedAt, :mediaType, :fileKey, NULL)
                 ON CONFLICT (source_ref) DO UPDATE SET title = EXCLUDED.title, authors = EXCLUDED.authors,
                     discipline = EXCLUDED.discipline, license = EXCLUDED.license, url = EXCLUDED.url,
-                    content_hash = EXCLUDED.content_hash, source_updated_at = EXCLUDED.source_updated_at, indexed_at = NULL
+                    content_hash = EXCLUDED.content_hash, source_updated_at = EXCLUDED.source_updated_at,
+                    media_type = EXCLUDED.media_type, file_key = EXCLUDED.file_key, indexed_at = NULL
                 RETURNING id""")
                 .param("id", UUID.randomUUID())
                 .param("ref", document.sourceRef())
+                .param("mediaType", document.mediaType())
+                .param("fileKey", document.fileKey())
                 .param("title", document.title())
                 .param("authors", document.authors().toArray(String[]::new))
                 .param("discipline", document.discipline())
@@ -130,7 +136,15 @@ class JdbcKnowledgeIndex implements IndexWriter, IndexReader {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Ranked> nearest(float[] vector, int limit) {
+        // The filter on indexed documents applies after the HNSW scan: without an iterative scan
+        // (pgvector 0.8) a filtered query can return fewer rows than asked. ef_search above the
+        // default 40 trades a little latency for recall; both settings last for this transaction.
+        jdbc.sql("SELECT set_config('hnsw.ef_search', :ef, true), set_config('hnsw.iterative_scan', 'relaxed_order', true)")
+                .param("ef", String.valueOf(Math.max(EF_SEARCH, limit)))
+                .query((row, number) -> 1)
+                .single();
         return jdbc.sql("""
                 SELECT c.id, c.document_id, 1 - (e.embedding OPERATOR(public.<=>) CAST(:vector AS public.vector)) AS similarity
                 FROM kb.chunk_embedding e

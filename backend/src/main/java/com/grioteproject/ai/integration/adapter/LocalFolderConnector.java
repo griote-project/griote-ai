@@ -22,8 +22,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Works read from a folder of Markdown files, until Griote Platform exposes its v1 API: for
- * development, demonstrations and tests. One file is one work; its header holds the metadata:
+ * Works read from a folder, until Griote Platform exposes its v1 API: for development,
+ * demonstrations and tests. One Markdown file is one work; its header holds the metadata, and
+ * either its body is the work, or {@code file:} names a PDF of the same folder that is:
  *
  * <pre>
  * ---
@@ -33,6 +34,7 @@ import java.util.stream.Stream;
  * license: CC-BY-4.0
  * status: PUBLISHED
  * url: https://example.org/travail
+ * file: memoire.pdf        (optional)
  * ---
  * Corps du travail en Markdown…
  * </pre>
@@ -44,6 +46,7 @@ public class LocalFolderConnector implements ScientificSourceConnector {
 
     static final String PREFIX = "local:";
     static final String BODY = "body";
+    static final String FILE = "file";
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,120}");
     private static final String FENCE = "---";
 
@@ -79,17 +82,44 @@ public class LocalFolderConnector implements ScientificSourceConnector {
             return new CanonicalWork(sourceRef, meta.getOrDefault("title", stem(file)),
                     Arrays.stream(meta.getOrDefault("authors", "").split(";")).map(String::strip).filter(name -> !name.isEmpty()).toList(),
                     meta.get("discipline"), meta.get("license"), meta.getOrDefault("status", CanonicalWork.PUBLISHED),
-                    meta.get("url"), List.of(new WorkFile(BODY, "text/markdown")), modified(file));
+                    meta.get("url"), files(meta), modified(file));
         });
     }
 
     @Override
     public InputStream fetchContent(String sourceRef, String fileId) {
-        if (!BODY.equals(fileId)) {
-            throw new IllegalArgumentException("unknown file " + fileId);
-        }
         Path file = file(sourceRef).orElseThrow(() -> new IllegalArgumentException("unknown work " + sourceRef));
-        return new ByteArrayInputStream(read(file).body().getBytes(StandardCharsets.UTF_8));
+        Document document = read(file);
+        if (BODY.equals(fileId)) {
+            return new ByteArrayInputStream(document.body().getBytes(StandardCharsets.UTF_8));
+        }
+        if (FILE.equals(fileId) && document.meta().containsKey(FILE)) {
+            Path attached = attached(document.meta().get(FILE))
+                    .orElseThrow(() -> new IllegalArgumentException("the file of " + sourceRef + " is not in the folder"));
+            try {
+                return Files.newInputStream(attached);
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+        }
+        throw new IllegalArgumentException("unknown file " + fileId);
+    }
+
+    private static List<WorkFile> files(Map<String, String> meta) {
+        String attached = meta.get(FILE);
+        if (attached != null && attached.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
+            return List.of(new WorkFile(FILE, "application/pdf"));
+        }
+        return List.of(new WorkFile(BODY, "text/markdown"));
+    }
+
+    /** A PDF named in a header: a plain name of this folder, never a path. */
+    private Optional<Path> attached(String name) {
+        if (name == null || !NAME.matcher(name).matches()) {
+            return Optional.empty();
+        }
+        Path file = folder.resolve(name).normalize();
+        return file.getParent().equals(folder.normalize()) && Files.isRegularFile(file) ? Optional.of(file) : Optional.empty();
     }
 
     @Override

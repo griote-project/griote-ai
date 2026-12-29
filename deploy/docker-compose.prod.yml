@@ -1,0 +1,113 @@
+# Griote AI in production on one host, open source and self-hosted only (D-23, dossier section 13):
+# web, backend, PostgreSQL with pgvector, Valkey, Garage, and vLLM serving the open-weight models.
+# Secrets come from deploy/.env (never committed); see deploy/.env.example.
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+# The backend keeps no state in memory: scale it with --scale backend=3 behind the ingress.
+name: griote-ai
+services:
+  web:
+    build: { context: ../web }
+    environment:
+      GRIOTE_API_URL: http://backend:8081
+      GRIOTE_PLATFORM_API_URL: ${GRIOTE_PLATFORM_API_URL}
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { backend: { condition: service_healthy } }
+    restart: unless-stopped
+
+  backend:
+    build: { context: ../backend }
+    environment:
+      GRIOTE_DB_URL: jdbc:postgresql://postgres:5432/griote_ai
+      GRIOTE_DB_USER: griote
+      GRIOTE_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      GRIOTE_JWT_SECRET: ${GRIOTE_JWT_SECRET}
+      GRIOTE_WEBHOOK_SECRET: ${GRIOTE_WEBHOOK_SECRET}
+      GRIOTE_VALKEY_ENABLED: "true"
+      GRIOTE_VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379
+      GRIOTE_SOURCE: platform
+      GRIOTE_PLATFORM_API_URL: ${GRIOTE_PLATFORM_API_URL}
+      GRIOTE_PLATFORM_TOKEN: ${GRIOTE_PLATFORM_TOKEN}
+      GRIOTE_STORAGE_PROVIDER: s3
+      GRIOTE_STORAGE_ENDPOINT: http://garage:3900
+      GRIOTE_STORAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY}
+      GRIOTE_STORAGE_SECRET_KEY: ${GARAGE_SECRET_KEY}
+      GRIOTE_LLM_PROVIDER: openai-compatible
+      GRIOTE_LLM_BASE_URL: http://vllm:8000/v1
+      GRIOTE_LLM_MODEL: ${GRIOTE_LLM_MODEL:-Qwen/Qwen3-8B}
+      GRIOTE_EMBEDDING_PROVIDER: openai-compatible
+      GRIOTE_EMBEDDING_BASE_URL: http://vllm-embedding:8000/v1
+      GRIOTE_EMBEDDING_MODEL: ${GRIOTE_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+      GRIOTE_EMBEDDING_QUERY_INSTRUCTION: "Instruct: Given a research question, retrieve passages of academic works that answer it\nQuery: "
+      GRIOTE_KNOWLEDGE_SYNC_CRON: "0 0 * * * *"
+      GRIOTE_INTENT_ROUTER: cascade
+      GRIOTE_TRACING_ENABLED: ${GRIOTE_TRACING_ENABLED:-false}
+      GRIOTE_TRACING_SAMPLING: "0.1"
+      GRIOTE_OTLP_TRACES_ENDPOINT: ${OTLP_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    restart: unless-stopped
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: griote_ai
+      POSTGRES_USER: griote
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # HNSW builds and hybrid queries live in memory: give them some.
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "maintenance_work_mem=512MB", "-c", "effective_cache_size=3GB"]
+    volumes: [griote-ai-pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U griote -d griote_ai"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--appendonly", "yes", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-lru"]
+    volumes: [griote-ai-valkey:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      retries: 20
+    environment: { VALKEY_PASSWORD: "${VALKEY_PASSWORD}" }
+    restart: unless-stopped
+
+  garage:
+    image: dxflrs/garage:v2.1.0
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - griote-ai-garage-meta:/var/lib/garage/meta
+      - griote-ai-garage-data:/var/lib/garage/data
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+    restart: unless-stopped
+
+  # Open-weight models on the GPU, OpenAI-compatible API (Apache 2.0, D-23).
+  vllm:
+    image: vllm/vllm-openai:latest
+    command: ["--model", "${GRIOTE_LLM_MODEL:-Qwen/Qwen3-8B}", "--max-model-len", "16384", "--enable-prefix-caching", "--gpu-memory-utilization", "0.80"]
+    volumes: [griote-ai-hf:/root/.cache/huggingface]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  vllm-embedding:
+    image: vllm/vllm-openai:latest
+    command: ["--model", "${GRIOTE_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}", "--task", "embed", "--gpu-memory-utilization", "0.10"]
+    volumes: [griote-ai-hf:/root/.cache/huggingface]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+    restart: unless-stopped
+
+volumes:
+  griote-ai-pg:
+  griote-ai-valkey:
+  griote-ai-garage-meta:
+  griote-ai-garage-data:
+  griote-ai-hf:

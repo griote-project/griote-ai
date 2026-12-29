@@ -3,9 +3,13 @@ package com.grioteproject.ai.api.answer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,8 +26,10 @@ import com.grioteproject.ai.orchestration.AnswerSink;
 import com.grioteproject.ai.orchestration.AnswerTrace;
 import com.grioteproject.ai.orchestration.Outcome;
 import com.grioteproject.ai.research.Exchange;
+import com.grioteproject.ai.research.QuotaExceededException;
 import com.grioteproject.ai.research.ResearchAssistant;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,6 +113,21 @@ class AnswerControllerTest {
         assertThat(body).containsSubsequence("event:notice", "event:delta", "\"text\":\"Bon\"", "event:delta", "event:done");
         assertThat(body).contains("\"messageId\":\"" + answerId + "\"", "\"outcome\":\"ANSWERED\"");
         assertThat(body).contains("id:1", "id:4");
+    }
+
+    @Test
+    @DisplayName("answers 429 with Retry-After, before opening any stream, when the quota is used up")
+    void quotaExceeded() throws Exception {
+        willThrow(new QuotaExceededException(100, Duration.ofHours(24), Duration.ofMinutes(65))).given(research).admit(ALICE);
+
+        mvc.perform(post(PATH).with(jwt()).contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{\"content\":\"Question\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(header().string("Retry-After", "3900"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Vous avez posé 100 questions en 24 heures, la limite actuelle. Vous pourrez reprendre dans 1 h 05 min."));
+        verify(research, never()).ask(any(), any());
     }
 
     @Test

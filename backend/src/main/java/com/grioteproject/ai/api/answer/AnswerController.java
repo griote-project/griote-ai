@@ -49,6 +49,8 @@ class AnswerController {
         CurrentUser user = users.current();
         // A missing conversation is a plain 404, before any stream is opened.
         conversations.get(user.id(), conversationId);
+        // A used-up quota is a plain 429 too: the stream never opens.
+        research.admit(user);
         String correlationId = correlationHeader != null && CORRELATION_ID.matcher(correlationHeader).matches()
                 ? correlationHeader
                 : UUID.randomUUID().toString();

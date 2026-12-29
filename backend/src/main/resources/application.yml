@@ -51,6 +51,11 @@ griote:
     location: ${GRIOTE_PROMPTS_LOCATION:classpath:prompts}
     profile: research-assistant
     version: ${GRIOTE_PROMPT_VERSION:v1}
+  research:
+    quota:
+      # Questions per user in any sliding window; 0 means no limit.
+      max-questions: ${GRIOTE_QUOTA_MAX_QUESTIONS:100}
+      window: ${GRIOTE_QUOTA_WINDOW:24h}
   orchestration:
     max-question-chars: 4000
     history-token-budget: 3000

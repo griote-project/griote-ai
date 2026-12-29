@@ -134,5 +134,9 @@ class ResearchFlowIT extends PostgresIT {
                 .query(Long.class).single()).isZero();
         assertThat(jdbc.sql("SELECT count(*) FROM ops.ai_trace t WHERE t.correlation_id = :c").param("c", "it-" + conversationId)
                 .query(Long.class).single()).isZero();
+        // The quota still counts the question: deleting a conversation does not give it back.
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM ops.question_ledger q JOIN ops.user_ref u ON u.id = q.user_id
+                WHERE u.external_subject = :subject""").param("subject", subject).query(Long.class).single()).isEqualTo(1);
     }
 }

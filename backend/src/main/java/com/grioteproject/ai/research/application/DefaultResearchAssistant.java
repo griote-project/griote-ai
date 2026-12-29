@@ -17,7 +17,9 @@ import com.grioteproject.ai.research.QuestionQuota;
 import com.grioteproject.ai.research.QuotaExceededException;
 import com.grioteproject.ai.research.ResearchAssistant;
 import com.grioteproject.ai.research.port.AnswerTraceLog;
+import com.grioteproject.ai.research.port.FeedbackLog;
 import com.grioteproject.ai.research.port.QuestionLedger;
+import com.grioteproject.ai.research.Rating;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,10 +35,12 @@ public class DefaultResearchAssistant implements ResearchAssistant {
     private final AnswerTraceLog traces;
     private final QuestionLedger ledger;
     private final QuestionQuota quota;
+    private final FeedbackLog feedback;
     private final Clock clock;
 
     public DefaultResearchAssistant(ConversationService conversations, AiOrchestrator orchestrator, AnswerTraceLog traces,
-                                    QuestionLedger ledger, QuestionQuota quota, Clock clock) {
+                                    QuestionLedger ledger, QuestionQuota quota, FeedbackLog feedback, Clock clock) {
+        this.feedback = feedback;
         this.conversations = conversations;
         this.orchestrator = orchestrator;
         this.traces = traces;
@@ -85,5 +89,10 @@ public class DefaultResearchAssistant implements ResearchAssistant {
         return thread.messages().stream()
                 .map(message -> new Turn(message.role() == MessageRole.USER ? Speaker.USER : Speaker.ASSISTANT, message.content()))
                 .toList();
+    }
+
+    @Override
+    public boolean rate(CurrentUser user, UUID conversationId, UUID answerId, Rating rating) {
+        return feedback.record(user.id(), conversationId, answerId, rating, clock.instant());
     }
 }

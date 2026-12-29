@@ -20,4 +20,7 @@ public interface ResearchAssistant {
      * @throws QuotaExceededException before anything is recorded
      */
     Exchange ask(AskQuestion command, AnswerSink sink);
+
+    /** False when the answer is not one of the user's in that conversation. */
+    boolean rate(CurrentUser user, java.util.UUID conversationId, java.util.UUID answerId, Rating rating);
 }

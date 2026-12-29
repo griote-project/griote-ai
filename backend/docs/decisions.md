@@ -1,26 +1,25 @@
 # Décisions d'architecture
 
-Les décisions A-01 à A-11 reprennent les choix structurants du *Dossier d'architecture* de
-Griote AI (la numérotation A- est propre à ce fichier ; A-07 et A-08 correspondent à ADR-07 et
-ADR-08) ; on note ici comment ce socle les applique. Les décisions D-12 et suivantes ont été prises en
-construisant ce socle. Une décision se remplace par une nouvelle entrée, pas par une modification
-silencieuse.
+Les décisions ADR-01 à ADR-11 sont celles du registre du *Dossier d'architecture* de Griote AI
+(section 15) ; on note ici où ce socle en est pour chacune. Les décisions D-12 et suivantes ont été
+prises en construisant ce socle. Une décision se remplace par une nouvelle entrée, pas par une
+modification silencieuse.
 
-## Décisions du dossier, telles qu'appliquées
+## Registre du dossier, tel qu'appliqué
 
-| | Décision | Dans ce socle |
+| | Décision du dossier | Dans ce socle |
 | --- | --- | --- |
-| A-01 | Monolithe modulaire Spring Boot, pas de microservices | Un seul déployable ; les frontières sont vérifiées par Spring Modulith (`ModularityTest`) et ArchUnit (`ArchitectureTest`) |
-| A-02 | Architecture hexagonale : l'orchestrateur n'importe ni SDK, ni client HTTP, ni ORM | Règle `orchestrationOrchestratesWithoutImplementing` : `orchestration` ne dépend que de Java et des ports d'`intelligence` |
-| A-03 | Six ports d'intelligence | `IntentClassifier`, `ContextAssembler`, `KnowledgeRetriever`, `PromptRepository`, `LlmGateway`, `ResponseValidator`, un sous-paquet chacun, sans dépendance entre eux |
-| A-04 | Contexte ≠ connaissance | Schéma `ops` (conversations, traces) livré ; schéma `kb` (corpus) réservé au futur module `knowledge` ; règle `contextIsNotKnowledge` |
-| A-05 | Contrat d'abord avec Griote Platform, jamais d'accès à sa base | `integration.ScientificSourceConnector` reprend l'API v1 du dossier ; aucun adaptateur tant que la plateforme ne l'expose pas |
-| A-06 | Réponse en flux SSE | `POST …/messages` en `text/event-stream`, sept événements, une fin unique (README) |
-| A-07 | LLM via une API compatible OpenAI, derrière `LlmGateway` | `OpenAiCompatibleLlmGateway` ; mode `offline` par défaut |
-| A-08 | Prompts versionnés comme des artefacts | `prompts/<profil>/<version>.md`, lus au démarrage ; l'identifiant `profil@version` est écrit dans chaque trace |
-| A-09 | PostgreSQL + pgvector | PostgreSQL 17 et Flyway ; pgvector arrivera avec `kb` |
-| A-10 | Traçabilité de chaque réponse | `ops.ai_trace` + métriques Micrometer ; Langfuse se branchera sur `PipelineTelemetry` |
-| A-11 | Règles d'architecture vérifiées en CI | Les deux tests ci-dessus tournent avec `./mvnw test` |
+| ADR-01 | Backend IA autonome, intégré par API | Service séparé (`backend/`), sans accès à la base de Griote Platform ; le contrat attendu est `integration.ScientificSourceConnector` |
+| ADR-02 | Monolithe modulaire Spring Boot | Un seul déployable ; frontières vérifiées par `ModularityTest` (Spring Modulith) et `ArchitectureTest` (ArchUnit) |
+| ADR-03 | Hexagonal dans les modules à dépendances externes, pas partout | Ports et adaptateurs dans `identity`, `conversation`, `research` et `intelligence`. `api`, `integration` et `infrastructure` n'en ont pas. `orchestration` ne dépend que des ports (règle `orchestrationOrchestratesWithoutImplementing`) |
+| ADR-04 | PostgreSQL + pgvector, recherche hybride vecteurs + plein texte | PostgreSQL 17 et Flyway, schéma `ops`. pgvector, le schéma `kb` et la fusion des classements (RRF) arrivent avec l'évolution 1 ; la règle `contextIsNotKnowledge` garde déjà les deux séparés |
+| ADR-05 | Streaming SSE | `POST …/messages` en `text/event-stream`, sept événements, une fin unique (README) |
+| ADR-06 | Embeddings ≤ 2 000 dimensions (limite des index HNSW de pgvector) | Pas encore d'embeddings ; la contrainte encadre le choix du modèle (D-23) |
+| ADR-07 | LLM via une API compatible OpenAI, derrière `LlmGateway` | `OpenAiCompatibleLlmGateway` ; passerelle `offline` par défaut |
+| ADR-08 | Prompts versionnés, stockés comme artefacts | `prompts/<profil>/<version>.md`, chargés au démarrage, `profil@version` écrit dans chaque trace. Revenir en arrière : `GRIOTE_PROMPT_VERSION` (et `GRIOTE_PROMPTS_LOCATION` pour des prompts hors du jar), puis un redémarrage, sans nouvelle build |
+| ADR-09 | Valkey pour cache, quotas, file d'ingestion et reprise SSE | Pas encore : une seule instance, pas d'ingestion. Les événements SSE portent déjà un `id`, base de la reprise par `Last-Event-ID` |
+| ADR-10 | Garage pour le stockage objet S3 | Pas encore : aucun fichier avant l'ingestion |
+| ADR-11 | Langfuse pour l'observabilité LLM, à côté de Grafana | Pas encore : le port `PipelineTelemetry` a aujourd'hui un adaptateur Micrometer (Prometheus) ; Langfuse sera un second adaptateur |
 
 ## Décisions prises pour ce socle
 
@@ -120,7 +119,7 @@ Point de départ, à confirmer par une mesure sur nos propres questions avant l'
 | Rôle | Premier choix | Repli | Raison |
 | --- | --- | --- | --- |
 | Langage | Famille Qwen3 (Apache 2.0), ex. `qwen3:8b` sous Ollama | Mistral Small (Apache 2.0) | Multilingue, français solide ; Mistral reconnu sur le français |
-| Embeddings | Qwen3-Embedding (Apache 2.0 ; 0,6B sur un poste, 8B en production) | BGE-M3 (MIT) | Haut du classement MTEB multilingue parmi les licences permissives ; BGE-M3 est la référence éprouvée, plus légère |
+| Embeddings | Qwen3-Embedding-0.6B (Apache 2.0, 1 024 dimensions) | BGE-M3 (MIT, 1 024 dimensions) | Haut du classement MTEB multilingue parmi les licences permissives, et sous la limite d'ADR-06. Les variantes 4B et 8B dépassent 2 000 dimensions : elles ne sont possibles qu'en réduisant la dimension de sortie, ce que le modèle permet, à mesurer avant |
 
 Les classements bougent vite (des modèles plus récents, comme Harrier-OSS-v1 sous MIT, sont
 annoncés devant sur MTEB) : le choix final se fait sur un jeu d'évaluation Griote, pas sur un

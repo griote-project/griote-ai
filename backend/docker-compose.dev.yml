@@ -2,7 +2,8 @@
 name: griote-ai
 services:
   postgres:
-    image: postgres:17-alpine
+    # PostgreSQL 17 with pgvector, for the knowledge base (ADR-04).
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_DB: griote_ai
       POSTGRES_USER: griote
@@ -16,5 +17,15 @@ services:
       interval: 5s
       retries: 10
 
+  # Embedding model run locally (D-23). Started with: docker compose --profile ai up -d
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - griote-ai-ollama:/root/.ollama
+
 volumes:
   griote-ai-pg:
+  griote-ai-ollama:
